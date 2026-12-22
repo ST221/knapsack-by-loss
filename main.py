@@ -1,14 +1,15 @@
 """Exact 0/1 knapsack, many instances a file.
 
-Plain instances use an expanding core. Price every unit of weight at the ratio of the break item;
+Plain instances: price every unit of weight at the ratio of the break item;
 each item then has a loss, what it costs to go against that price. Items whose loss closes the gap
 to the best set found are fixed. The others are split into two halves; in each half every subset
 with little enough loss is listed, and the two lists are matched. A set of flips is one integer,
-weight * 2^44 + value. Many copies of a few items go to the expanding core in core.py.
+weight * 2^44 + value. Many copies of a few items are counted by kind (copies.py), and the few
+instances with too many subsets go to the expanding core (core.py).
 
 Where value is weight plus a constant, or a multiple of weight, the bound is a target weight (with
 a number of items): exchanges are matched in pairs to hit the target exactly, which proves the
-optimum. When no pair hits, the core decides.
+optimum (by_weight.py and by_multiple below). When no pair hits, the general method decides.
 """
 import os
 from bisect import bisect_left, bisect_right
@@ -18,163 +19,15 @@ from itertools import accumulate, compress
 SH = 44
 MASK = (1 << SH) - 1
 HALF = 1 << 43
+parts = {}
 
 
-def hit(w, inside, outside, need, turns=40):
-    """Exchange one or two items each way so that the weight grows by exactly need."""
-    for turn in range(turns):
-        if not need:
-            return inside
-        few_in = inside if len(inside) < 35 else inside[:17] + inside[-17:]
-        few_out = outside if len(outside) < 35 else outside[:17] + outside[-17:]
-        moves = {w[j] - w[i]: (i, j) for i in few_in for j in few_out}
-        pair = None
-        if need in moves:
-            pair = (moves[need],)
-        else:
-            for d in moves.keys() & {need - d for d in moves}:
-                p = moves[d]
-                q = moves[need - d]
-                if p[0] != q[0] and p[1] != q[1]:
-                    pair = (p, q)
-                    break
-        if pair:
-            for i, j in pair:
-                inside.remove(i)
-                inside.append(j)
-            return inside
-        if not few_in or not few_out:
-            return None
-        # Another start: exchange one item each way and look again.
-        i = inside.pop(turn * 7 % len(inside))
-        j = outside.pop(turn * 5 % len(outside))
-        inside.insert(0, j)
-        outside.insert(0, i)
-        need += w[i] - w[j]
-    return None
-
-
-def sums(costs, most):
-    """By size, sorted (sum << n) + mask of every subset of costs with a sum up to most."""
-    n = len(costs)
-    end = (most + 1) << n
-    rows = [[0]]
-    for i in sorted(range(n), key=costs.__getitem__):
-        d = (costs[i] << n) + (1 << i)
-        if d >= end:
-            break
-        rows.append([])
-        for m in range(len(rows) - 1, 0, -1):
-            part = [x + d for x in rows[m - 1]]
-            if part:
-                if part[-1] >= end:
-                    del part[bisect_left(part, end):]
-                if part:
-                    rows[m] += part
-                    rows[m].sort()
-        if not rows[-1]:
-            rows.pop()
-    return rows
-
-
-def from_end(w, order, count, aim, light):
-    """Best set of count items when the target is close to the lightest (or heaviest) such set.
-
-    Every other set swaps m of those items for m others. Measured from a pivot between the two
-    groups each swapped item costs a non-negative amount, and the costs add up to the change in
-    weight, so few subsets stay under the limit. Returns the set and how far it misses.
-    """
-    if light:
-        base, rest = order[:count], order[count:]
-        pivot = w[rest[0]]
-        most = aim
-    else:
-        base, rest = order[-count:], order[:-count]
-        pivot = w[rest[-1]]
-        most = aim + (aim >> 3) + (w[order[-1]] >> 5)
-    one = sums([abs(pivot - w[i]) for i in base], most)
-    two = sums([abs(pivot - w[i]) for i in rest], most)
-    na = len(base)
-    nb = len(rest)
-    miss = None
-    for a, b in zip(one, two):
-        flat = {x >> nb: x for x in b}
-        ys = sorted(flat)
-        size = len(ys)
-        for x in a:
-            y = aim - (x >> na)
-            if light:
-                if y < 0:
-                    break
-                k = bisect_right(ys, y) - 1
-                if k < 0:
-                    continue
-                far = y - ys[k]
-            else:
-                k = bisect_left(ys, y)
-                if k == size:
-                    continue
-                far = ys[k] - y
-            if miss is None or far < miss:
-                miss = far
-                pair = x, flat[ys[k]]
-                if not far:
-                    break
-        if miss == 0:
-            break
-    if miss is None or aim + miss > most and not light:
-        return None, 0
-    x, y = pair
-    got = [i for k, i in enumerate(base) if not x >> k & 1]
-    got += [i for k, i in enumerate(rest) if y >> k & 1]
-    return got, miss
-
-
-def by_weight(w, cap, plus):
-    """value = weight + plus: aim at the best bound over the number of items."""
-    n = len(w)
-    order = sorted(range(n), key=w.__getitem__)
-    low = list(accumulate([w[i] for i in order]))
-    total = low[-1]
-    kmax = bisect_right(low, cap)
-    bound = second = -1 << 60
-    for k in range(1, kmax + 1):
-        top = total - low[n - k - 1]
-        u = (top if top < cap else cap) + plus * k
-        if u <= bound:
-            if u > second:
-                second = u
-        else:
-            second = bound
-            bound = u
-            count = k
-            full = top <= cap
-    if full:
-        return order[n - count:]
-    under = cap - low[count - 1]
-    over = total - low[n - count - 1] - cap
-    if min(under, over) * 5 < w[order[-1]] * 3:
-        got = None
-        if (count * (n - count)) ** 2 < w[order[-1]] << 4:
-            pass  # too few exchanges for a match to be likely
-        elif under <= over:
-            got = hit(w, order[:count], order[count:], under, 2)
-        else:
-            got = hit(w, order[n - count:], order[:n - count], -over, 2)
-        if got:
-            return got
-        got, miss = from_end(w, order, count, min(under, over), under <= over)
-        return got if got and bound - miss >= second else None
-    # The heaviest run of count neighbours by weight that fits.
-    lo, hi = 0, n - count
-    while lo < hi:
-        mid = (lo + hi + 1) >> 1
-        if low[mid + count - 1] - low[mid - 1] <= cap:
-            lo = mid
-        else:
-            hi = mid - 1
-    size = low[lo + count - 1] - (low[lo - 1] if lo else 0)
-    return hit(w, order[lo:lo + count], order[:lo] + order[lo + count:], cap - size)
+def part(name):
+    """A function from a file of its own: most tests do without it, and reading it costs time."""
+    if name not in parts:
+        with open(f'{os.path.dirname(os.path.abspath(__file__))}/{name}.py', 'rb') as f:
+            exec(compile(f.read(), name, 'exec'), parts)
+    return parts[name]
 
 
 def by_multiple(w, cap):
@@ -312,56 +165,6 @@ def flips(w, v, cap, start, near, loss, plus, upper, best):
         most = min(gap, max(most * 2, loss[near[size - 1]])) if len(near) > size else gap
 
 
-def copies(w, v, cap, start, near, loss, plus, gap, item, best):
-    """Best flips when near holds many copies of a few kinds, or None when that needs core.py.
-
-    A kind other than the break item's costs its loss for each copy flipped, so within the gap few
-    counts are possible. Copies of the break item cost nothing: they fill whatever room is left.
-    """
-    kinds = {}
-    for i in near:
-        key = w[i], v[i]
-        if key in kinds:
-            kinds[key].append(i)
-        else:
-            kinds[key] = [i]
-    a, c = key = w[item], v[item]
-    free = kinds.pop(key)
-    out = [i for i in free if i not in plus]
-    held = len(free) - len(out)
-    states = [(start, gap, ())]
-    for (wt, val), ids in kinds.items():
-        d = (wt << SH) + val
-        if ids[0] in plus:
-            if ids[-1] not in plus:
-                return None
-            d = -d
-        q = loss[ids[0]]
-        for x, left, got in states[:]:
-            for k in range(1, len(ids) + 1):
-                left -= q
-                if left < 0:
-                    break
-                x += d
-                states.append((x, left, (*got, ids[:k])))
-        if len(states) > 3000:
-            return None
-    pick = None
-    for x, left, got in states:
-        k = (cap - (x >> SH)) // a
-        if k > len(out):
-            k = len(out)
-        z = (x & MASK) + k * c
-        if z > best and k + held >= 0:
-            best = z
-            pick = got, k
-    if not pick:
-        return ()
-    got, k = pick
-    flip = [i for ids in got for i in ids]
-    return flip + (out[:k] if k >= 0 else [i for i in free if i in plus][k:])
-
-
 def solve(w, v, cap):
     n = len(w)
     if sum(w) <= cap:
@@ -376,7 +179,7 @@ def solve(w, v, cap):
     if n > 2:
         plus = v0 - w0
         if v[1] - w[1] == plus and v[2] - w[2] == plus and all([b - a == plus for a, b in zip(w, v)]) and plus:
-            got = by_weight(w, cap, plus)
+            got = part('by_weight')(w, cap, plus)
             if got:
                 return got
         elif v[1] * w0 == v0 * w[1] and v[2] * w0 == v0 * w[2] and all([b * w0 == v0 * a for a, b in zip(w, v)]):
@@ -443,24 +246,14 @@ def solve(w, v, cap):
     if len({(w[i], v[i]) for i in near}) * 4 >= len(near) * 3:
         got = flips(w, v, cap, start, near, loss, plus, upper, best)
     else:
-        got = copies(w, v, cap, start, near, loss, plus, gap, band[b], best)
+        got = part('copies')(w, v, cap, start, near, loss, plus, gap, band[b], best)
     if got is None:
-        got = core(w, v, cap, start, near, ratio, plus, lam, upper, best)
+        got = part('core')(w, v, cap, start, near, ratio, plus, lam, upper, best)
     if not got:
         return base + extra
     inside = set(base)
     inside.symmetric_difference_update(got)
-    return list(inside)
-
-
-def core(*args):
-    """The expanding core lives in core.py: few files need it, and reading it costs time."""
-    global core
-    space = {}
-    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'core.py'), 'rb') as f:
-        exec(compile(f.read(), 'core.py', 'exec'), space)
-    core = space['core']
-    return core(*args)
+    return inside
 
 
 def main():
