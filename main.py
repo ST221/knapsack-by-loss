@@ -108,7 +108,8 @@ def solve(w, v, cap):
     n = len(w)
     if sum(w) <= cap:
         return range(n)
-    if max(w) > cap:
+    most = max(w)
+    if most > cap:
         ids = [i for i in range(n) if w[i] <= cap]
         if not ids:
             return ids
@@ -125,6 +126,12 @@ def solve(w, v, cap):
             got = part('by_multiple')(w, cap)
             if got:
                 return got
+    if min(w) * 2 > most:
+        # Weights much alike: no set holds more items than the lightest ones that fit together, so
+        # that many of the most valuable items are the best set if they fit.
+        top = sorted(range(n), key=v.__getitem__, reverse=True)[:bisect_right(list(accumulate(sorted(w))), cap)]
+        if sum([w[i] for i in top]) <= cap:
+            return top
     ratio = list(map(truediv, v, w))
     # Find the break item, sorting only a band around it when there are many items.
     base = room = None
