@@ -1,5 +1,4 @@
 """Fill a capacity as far as possible: the cases by_multiple.py passes on."""
-from _bisect import bisect_right
 
 
 def fill(w, cap):

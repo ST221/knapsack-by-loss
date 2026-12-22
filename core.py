@@ -6,9 +6,6 @@ or when filling its room at the next ratio cannot beat the best set so far. Equa
 equal states, which merge, so many copies stay cheap. When few items are left, their subsets are
 joined to the states at once.
 """
-from _bisect import bisect_left
-
-SH = 45
 MASK = (1 << SH) - 1
 
 

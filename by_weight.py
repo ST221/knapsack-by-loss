@@ -1,6 +1,4 @@
 """Items whose value is their weight plus a constant: aim at an exact weight for each count."""
-from _bisect import bisect_left
-from itertools import accumulate
 
 
 def sums(costs, most, others):
@@ -24,22 +22,36 @@ def sums(costs, most, others):
     return rows
 
 
-def from_end(w, order, count, aim, light):
-    """Best set of count items when the target is close to the lightest (or heaviest) such set.
+def by_weight(w, cap, plus):
+    """value = weight + plus: aim at the best bound over the number of items.
 
-    Every other set swaps m of those items for m others. Measured from a pivot between the two
-    groups each swapped item costs a non-negative amount, and the costs add up to the change in
-    weight, so few subsets stay under the limit. Returns the set and how far it misses.
+    When the target is close to the lightest (or heaviest) set of that many items, every other set
+    swaps m of those items for m others. Measured from a pivot between the two groups each swapped
+    item costs a non-negative amount, and the costs add up to the change in weight, so few subsets
+    stay under the limit.
     """
-    if light:
-        base, rest = order[:count], order[count:]
-        pivot = w[rest[0]]
-        most = miss = aim
-    else:
-        base, rest = order[-count:], order[:-count]
-        pivot = w[rest[-1]]
-        most = aim + (aim >> 3) + (w[order[-1]] >> 5)
-        miss = most - aim
+    n = len(w)
+    order = sorted(range(n), key=w.__getitem__)
+    low = [0, *accumulate([w[i] for i in order])]
+    # the heaviest k items weigh low[n] - low[n - k]
+    bounds = sorted([(min(low[n] - low[~k], cap) + plus * k, k) for k, x in enumerate(low) if x <= cap])
+    bound, count = bounds[-1]
+    miss = most = aim = cap - low[count]
+    over = low[n] - low[~count] - cap
+    if over <= 0:
+        return order[n - count:]
+    top = w[order[-1]]
+    if min(aim, over) * 3 >= top * 4:
+        return part('exchange')(w, order, low, count, cap)
+    light = aim <= over
+    if not light:
+        order.reverse()
+        aim = over
+        miss = (over >> 3) + (top >> 5)
+        most = over + miss
+    base = order[:count]
+    rest = order[count:]
+    pivot = w[rest[0]]
     one = [abs(pivot - w[i]) for i in base]
     two = [abs(pivot - w[i]) for i in rest]
     pair = None
@@ -57,26 +69,6 @@ def from_end(w, order, count, aim, light):
                 pair = x, flat[ys[k]]
         if not miss:
             break
-    if not pair:
-        return None, 0
-    x, y = pair
-    got = [i for k, i in enumerate(base) if not x >> k & 1]
-    return got + [i for k, i in enumerate(rest) if y >> k & 1], miss
-
-
-def by_weight(w, cap, plus):
-    """value = weight + plus: aim at the best bound over the number of items."""
-    n = len(w)
-    order = sorted(range(n), key=w.__getitem__)
-    low = [0, *accumulate([w[i] for i in order])]
-    top = [low[n] - x for x in reversed(low)]  # the heaviest k items
-    bounds = sorted([(min(top[k], cap) + plus * k, k) for k, x in enumerate(low) if x <= cap])
-    bound, count = bounds[-1]
-    if top[count] <= cap:
-        return order[n - count:]
-    under = cap - low[count]
-    over = top[count] - cap
-    if min(under, over) * 3 < w[order[-1]] * 4:
-        got, miss = from_end(w, order, count, min(under, over), under <= over)
-        return got if got and bound - miss >= bounds[-2][0] else None
-    return part('exchange')(w, order, low[1:], count, cap)
+    if pair and bound - miss >= bounds[-2][0]:
+        x, y = pair
+        return [i for k, i in enumerate(base) if not x >> k & 1] + [i for k, i in enumerate(rest) if y >> k & 1]

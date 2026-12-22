@@ -18,18 +18,13 @@ from _operator import truediv
 from itertools import accumulate, compress
 
 SH = 45  # bits for the value
-MASK = (1 << SH) - 1
-parts = {}
 
 
 def part(name):
     """A function from a file of its own: most tests do without it, and reading it costs time."""
-    if name not in parts:
-        exec(os.read(os.open(f'{__file__[:-7]}{name}.py', 0), 9999), parts)
-    return parts[name]
-
-
-parts['part'] = part
+    if name not in globals():
+        exec(os.read(os.open(__file__[:-7] + name + '.py', 0), 9999), globals())
+    return globals()[name]
 
 
 def grow(half, most, base):
@@ -47,31 +42,6 @@ def grow(half, most, base):
     return sums
 
 
-def match(w, v, cap, start, ids, loss, take, most):
-    """Best value and flips over subsets of ids that lose most or less; None when there are too many.
-
-    The low m bits of a sum name the items flipped.
-    """
-    m = len(ids)
-    use = [(loss[i], ((w[i] << SH) + v[i] << m) * (-1 if take[i] else 1) + (1 << k)) for k, i in enumerate(ids)]
-    a = grow(use[::2], most, start << m)
-    b = a and grow(use[1::2], most, 0)
-    if not b:
-        return None
-    mask = (1 << SH + m) - 1
-    half = mask >> 1
-    keys = []
-    top = -1
-    for y in sorted(b):
-        p = (y + half) & mask
-        if p > top:
-            top = p
-            keys.append(y)
-    end = cap + 1 << SH + m
-    z = max([x + keys[k - 1] & mask if (k := bisect_left(keys, end - x)) else 0 for x in a])
-    return z >> m, [i for k, i in enumerate(ids) if z >> k & 1]
-
-
 def solve(w, v, cap):
     n = len(w)
     total = sum(w)
@@ -80,15 +50,10 @@ def solve(w, v, cap):
     if cap * 5 < total and max(w) > cap:
         v = [b if a <= cap else 0 for a, b in zip(w, v)]  # worth nothing, so never chosen
     elif n > 2:
-        w0 = w[0]
-        v0 = v[0]
-        plus = v0 - w0
-        got = None
-        if plus and all(b - a == plus for a, b in zip(w, v)):
-            got = part('by_weight')(w, cap, plus)
-        elif all(b * w0 == v0 * a for a, b in zip(w, v)):
-            got = part('by_multiple')(w, cap)
-        if got:
+        plus = v[0] - w[0]
+        kind = (plus and all(b - a == plus for a, b in zip(w, v)) and 'by_weight'
+                or all(b * w[0] == v[0] * a for a, b in zip(w, v)) and 'by_multiple')
+        if kind and (got := part(kind)(w, cap, plus)):
             return got
     if min(w[:9]) * 2 > max(w[:9]) and min(w) * 2 > max(w):
         # Weights much alike: no set holds more items than the lightest ones that fit together, so
@@ -138,7 +103,6 @@ def solve(w, v, cap):
             left -= w[i]
             best += v[i]
             extra.append(i)
-    gap = upper - best - 1
     start = (cap - room << SH) + value
     # A set is worth the bound minus the losses of its flips (and of its free room), so once the
     # best set is within most of the bound, subsets losing more than most cannot matter. The first
@@ -149,41 +113,45 @@ def solve(w, v, cap):
     whole = len(near) == n
     size = 20
     most = -1
-    loss = {}
     # One more unit of value needs a gap of 0.02, less at most 0.005 of rounding. Stopping below 0.01
     # also keeps the break item, whose loss is 0 but for rounding, inside every gap that is searched.
-    while gap >= 0.01 and not (whole and gap <= most):
+    while (gap := upper - best - 1) >= 0.01 and not (whole and gap <= most):
         if few or most >= 0 and not whole:
             # Every item that can change sides; outside the band those are light.
-            far = int(min(gap / (min(hi - lam, lam - lo) or 1e-99), cap))  # whole: compares faster
-            light = list(compress(every, [a <= far for a in w]))
-            back = -gap
-            near = [*{i for i in band + light if back <= v[i] - lam * w[i] <= gap}]
+            far = int(gap / (min(hi - lam, lam - lo) or 1e-99))  # whole: compares faster
+            near = band + list(compress(every, [a <= far for a in w]))
             whole = True
-            if gap < most and loss.keys() >= {*near}:
-                break
-        loss = {i: abs(v[i] - lam * w[i]) for i in near}
-        near.sort(key=loss.__getitem__)
-        if few:
-            got = part('copies')(w, v, cap, start, near, loss, take, gap, band[b], best)
-        else:
-            if whole:
-                most = min(gap, max(most * 2, loss[near[size - 1]])) if len(near) > size else gap
-                ids = [i for i in near if loss[i] <= most]
-                size += 4
-            else:
-                most = loss[near[size]]
-                ids = near[:size]
-            got = match(w, v, cap, start, ids, loss, take, min(most, gap))
-            if got:
-                if got[0] > best:
-                    best, extra = got
-                    gap = upper - best - 1
-                continue
-        if got is None:
-            got = part('core')(w, v, cap, start, near, ratio, take, lam, upper, best)
-        extra = got or extra
-        break
+        loss = {i: x for i in near if (x := abs(v[i] - lam * w[i])) <= gap}
+        near = sorted(loss, key=loss.__getitem__)
+        two = None
+        if not few:
+            most = min(gap, max(most * 2, loss[near[size - 1]])) if len(near) > size else gap
+            size += 4
+            # Every subset of ids that loses little enough, from two halves matched by weight; the
+            # low m bits of a sum name the items flipped.
+            ids = [i for i in near if loss[i] <= most]
+            m = len(ids)
+            use = [(loss[i], ((w[i] << SH) + v[i] << m) * (-1 if take[i] else 1) + (1 << k)) for k, i in enumerate(ids)]
+            one = grow(use[::2], most, start << m)
+            two = one and grow(use[1::2], most, 0)
+        if two:
+            mask = (1 << SH + m) - 1
+            half = mask >> 1
+            keys = []
+            top = -1
+            for y in sorted(two):
+                p = (y + half) & mask
+                if p > top:
+                    top = p
+                    keys.append(y)
+            end = cap + 1 << SH + m
+            z = max([x + keys[k - 1] & mask if (k := bisect_left(keys, end - x)) else 0 for x in one])
+            if z >> m > best:
+                best = z >> m
+                extra = [i for k, i in enumerate(ids) if z >> k & 1]
+        elif whole:
+            extra = part('copies' if few else 'core')(w, v, cap, start, near, ratio, take, lam, upper, best) or extra
+            break
     for i in extra:
         take[i] = not take[i]
     return list(compress(every, take))
@@ -200,17 +168,14 @@ def main():
         a += map(int, text[:end].split())
         rest = text[end:]
     pos = 1
-    out = []
+    out = ''
     for _ in range(a[0]):
-        n = a[pos]
-        cap = a[pos + 1]
-        pos += 2
-        end = pos + 2 * n
-        got = tuple(solve(a[pos:end:2], a[pos + 1:end:2], cap))
+        end = pos + 2 + 2 * a[pos]
+        got = tuple(solve(a[pos + 2:end:2], a[pos + 3:end:2], a[pos + 1]))
         pos = end
-        out.append(f'{len(got)}' + ' %d' * len(got) % got)  # quicker than joining strings
+        out += '%d' % len(got) + ' %d' * len(got) % got + '\n'  # quicker than joining strings
     f = os.open('/output/' + name[:-3] + '.out', os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
-    os.write(f, ('\n'.join(out) + '\n').encode())
+    os.write(f, out.encode())
     os._exit(0)
 
 
