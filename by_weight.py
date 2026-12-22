@@ -37,21 +37,27 @@ def hit(w, inside, outside, need, turns=40):
     return None
 
 
-def sums(costs, most):
-    """By size, sorted (sum << n) + mask of every subset of costs with a sum up to most."""
+def sums(costs, most, others):
+    """By size, sorted (sum << n) + mask of the subsets of costs that can still matter.
+
+    A subset of m costs is matched with m of the others, so it leaves room for their m smallest.
+    """
     n = len(costs)
-    end = (most + 1) << n
+    ends = [(most + 1) << n]
+    for x in sorted(others):
+        ends.append(ends[-1] - (x << n))
     rows = [[0]]
     for i in sorted(range(n), key=costs.__getitem__):
         d = (costs[i] << n) + (1 << i)
-        if d >= end:
+        if d >= ends[1]:
             break
-        rows.append([])
+        if len(rows) < len(ends):
+            rows.append([])
         for m in range(len(rows) - 1, 0, -1):
             part = [x + d for x in rows[m - 1]]
             if part:
-                if part[-1] >= end:
-                    del part[bisect_left(part, end):]
+                if part[-1] >= ends[m]:
+                    del part[bisect_left(part, ends[m]):]
                 if part:
                     rows[m] += part
                     rows[m].sort()
@@ -75,8 +81,9 @@ def from_end(w, order, count, aim, light):
         base, rest = order[-count:], order[:-count]
         pivot = w[rest[-1]]
         most = aim + (aim >> 3) + (w[order[-1]] >> 5)
-    one = sums([abs(pivot - w[i]) for i in base], most)
-    two = sums([abs(pivot - w[i]) for i in rest], most)
+    one = [abs(pivot - w[i]) for i in base]
+    two = [abs(pivot - w[i]) for i in rest]
+    one, two = sums(one, most, two), sums(two, most, one)
     na = len(base)
     nb = len(rest)
     miss = None
