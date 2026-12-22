@@ -19,7 +19,9 @@ instance, the number of chosen items and their indices from 0.
   price for weight, and every item gets a loss: what it costs to go against that price. The best
   set is worth the relaxation's bound minus the losses of its flips and the price of its free room.
 - **Few items matter.** An item whose loss is larger than the gap between the bound and the best
-  set so far keeps its side. For large instances only a band around the break item is sorted.
+  set so far keeps its side. For large instances only a band around the break item is sorted, and
+  a first try with the twenty most promising items there closes most of the gap before the others
+  are looked at.
 - **Two halves.** The other items are split in two groups. Each group lists its subsets with a small
   total loss, and the lists are matched by binary search. The allowed loss starts low and grows
   until the gap proves that nothing was missed.

@@ -3,13 +3,14 @@
 Plain instances: price every unit of weight at the ratio of the break item;
 each item then has a loss, what it costs to go against that price. Items whose loss closes the gap
 to the best set found are fixed. The others are split into two halves; in each half every subset
-with little enough loss is listed, and the two lists are matched. A set of flips is one integer,
-weight * 2^44 + value. Many copies of a few items are counted by kind (copies.py), and the few
-instances with too many subsets go to the expanding core (core.py).
+with little enough loss is listed, and the two lists are matched. A first try with the items next to
+the break item finds a good set, so that few items are left to look at. A set of flips is one
+integer: weight * 2^44 + value, then one bit an item. Many copies of a few items are counted by kind
+(copies.py), and the few instances with too many subsets go to the expanding core (core.py).
 
 Where value is weight plus a constant, or a multiple of weight, the bound is a target weight (with
 a number of items): exchanges are matched in pairs to hit the target exactly, which proves the
-optimum (by_weight.py and by_multiple below). When no pair hits, the general method decides.
+optimum (by_weight.py and by_multiple.py). When no pair hits, the general method decides.
 """
 import os
 from _bisect import bisect_left, bisect_right
@@ -75,8 +76,7 @@ def solve(w, v, cap):
     total = sum(w)
     if total <= cap:
         return range(n)
-    most = max(w)
-    if most > cap:
+    if cap * 5 < total and max(w) > cap:
         v = [b if a <= cap else 0 for a, b in zip(w, v)]  # worth nothing, so never chosen
     elif n > 2:
         w0 = w[0]
@@ -89,7 +89,7 @@ def solve(w, v, cap):
             got = part('by_multiple')(w, cap)
         if got:
             return got
-    if min(w[:9]) * 2 > most < min(w) * 2:
+    if min(w[:9]) * 2 > max(w[:9]) and min(w) * 2 > max(w):
         # Weights much alike: no set holds more items than the lightest ones that fit together, so
         # that many of the most valuable items are the best set if they fit.
         top = sorted(range(n), key=v.__getitem__, reverse=True)[:bisect_right(list(accumulate(sorted(w))), cap)]
@@ -110,8 +110,8 @@ def solve(w, v, cap):
         pick = sorted(range(len(ws)), key=some.__getitem__, reverse=True)
         run = list(accumulate([ws[i] for i in pick]))
         at = bisect_right(run, cap * run[-1] / total)
-        if 19 < at < len(ws) - 20:
-            top = some[pick[at - 20]]
+        if at < len(ws) - 20:
+            top = some[pick[at - 20]] if at > 19 else 1e99
             low = some[pick[at + 20]]
             above = [r > top for r in ratio]
             left = cap - sum(compress(w, above))
@@ -193,7 +193,13 @@ def solve(w, v, cap):
 def main():
     name = os.listdir('/input')[0]
     with open('/input/' + name, 'rb', 0) as f:
-        a = list(map(int, f.read().split()))
+        text = f.read()
+    a = []
+    end = 0
+    while end < len(text):  # piece by piece takes less fresh memory
+        pos = end
+        end = text.find(b'\n', pos + 16000) + 1 or len(text)
+        a += map(int, text[pos:end].split())
     pos = 1
     out = []
     for _ in range(a[0]):

@@ -95,6 +95,8 @@ def by_weight(w, cap, plus):
     total = low[-1]
     kmax = bisect_right(low, cap)
     bound = second = -1 << 60
+    full = True
+    count = 0
     for k in range(1, kmax + 1):
         top = total - low[n - k - 1]
         u = (top if top < cap else cap) + plus * k
