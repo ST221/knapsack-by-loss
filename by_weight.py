@@ -143,7 +143,7 @@ def by_weight(w, cap, plus):
         return order[n - count:]
     under = cap - low[count - 1]
     over = total - low[n - count - 1] - cap
-    if min(under, over) * 5 < w[order[-1]] * 3:
+    if min(under, over) * 3 < w[order[-1]] * 4:
         got = None
         if (count * (n - count)) ** 2 < w[order[-1]] << 4:
             pass  # too few exchanges for a match to be likely
