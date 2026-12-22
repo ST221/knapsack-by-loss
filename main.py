@@ -156,7 +156,7 @@ def solve(w, v, cap):
     while gap >= 0 and not (whole and gap <= most):
         if few or most >= 0 and not whole:
             # Every item that can change sides; outside the band those are light.
-            far = gap / (min(hi - lam, lam - lo) or 1e-99)
+            far = int(min(gap / (min(hi - lam, lam - lo) or 1e-99), cap))  # whole: compares faster
             light = [i for i, a in enumerate(w) if a <= far]
             back = -gap
             near = [i for i in ({*band, *light} if light else band) if back <= v[i] - lam * w[i] <= gap]
@@ -207,9 +207,9 @@ def main():
         cap = a[pos + 1]
         pos += 2
         end = pos + 2 * n
-        got = solve(a[pos:end:2], a[pos + 1:end:2], cap)
+        got = tuple(solve(a[pos:end:2], a[pos + 1:end:2], cap))
         pos = end
-        out.append(f'{len(got)} ' + ' '.join(map(str, got)) if got else '0')
+        out.append(f'{len(got)}' + ' %d' * len(got) % got)  # quicker than joining strings
     with open('/output/' + name[:-3] + '.out', 'wb', 0) as f:
         f.write(('\n'.join(out) + '\n').encode())
     os._exit(0)
