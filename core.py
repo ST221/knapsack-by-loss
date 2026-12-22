@@ -8,7 +8,7 @@ joined to the states at once.
 """
 from _bisect import bisect_left
 
-SH = 44
+SH = 45
 MASK = (1 << SH) - 1
 
 

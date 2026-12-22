@@ -5,7 +5,7 @@ each item then has a loss, what it costs to go against that price. Items whose l
 to the best set found are fixed. The others are split into two halves; in each half every subset
 with little enough loss is listed, and the two lists are matched. A first try with the items next to
 the break item finds a good set, so that few items are left to look at. A set of flips is one
-integer: weight * 2^44 + value, then one bit an item. Many copies of a few items are counted by kind
+integer: weight * 2^45 + value, then one bit an item. Many copies of a few items are counted by kind
 (copies.py), and the few instances with too many subsets go to the expanding core (core.py).
 
 Where value is weight plus a constant, or a multiple of weight, the bound is a target weight (with
@@ -17,7 +17,7 @@ from _bisect import bisect_left, bisect_right
 from _operator import truediv
 from itertools import accumulate, compress
 
-SH = 44  # bits for the value
+SH = 45  # bits for the value
 MASK = (1 << SH) - 1
 parts = {}
 
@@ -36,10 +36,12 @@ def grow(half, most):
     """Every subset of half (loss, change) whose losses add up to most or less."""
     sums = [0]
     lost = [0.0]
-    for q, d in reversed(half):  # large losses first keep the lists short for longest
+    left = -1
+    for r, d in reversed(half):  # large losses first keep the lists short for longest
+        lost += [y + q for y in lost if y <= left]  # one item late: nobody reads the last list
+        q = r
         left = most - q
         sums += [x + d for x, y in zip(sums, lost) if y <= left]
-        lost += [y + q for y in lost if y <= left]
         if len(sums) > 8000:
             return None
     return sums
@@ -95,6 +97,7 @@ def solve(w, v, cap):
         top = sorted(range(n), key=v.__getitem__, reverse=True)[:bisect_right(list(accumulate(sorted(w))), cap)]
         if sum([w[i] for i in top]) <= cap:
             return top
+    every = list(range(n))
     ratio = list(map(truediv, v, w))
     lo = -1e99
     hi = 1e99
@@ -111,23 +114,22 @@ def solve(w, v, cap):
         if at < len(ws) - 20:
             lo = some[pick[at + 20]]
     while True:
-        take = [r > hi for r in ratio]
-        room = cap - sum(compress(w, take))
-        band = [i for i, r in enumerate(ratio) if lo <= r <= hi]
+        take = [r >= lo for r in ratio]
+        band = [i for i in compress(every, take) if ratio[i] <= hi]
         band.sort(key=ratio.__getitem__, reverse=True)
         pre = [0, *accumulate([w[i] for i in band])]
+        room = cap - sum(compress(w, take)) + pre[-1]
         if 0 <= room < pre[-1]:
             break
         lo = -1e99  # a bad guess: sort them all
         hi = 1e99
-    value = sum(compress(v, take))
+    value = sum(v)  # stands for the value of take: only differences count, and none goes below 0
     b = bisect_right(pre, room) - 1
-    for i in band[:b]:
-        take[i] = True
-        value += v[i]
+    for i in band[b:]:
+        take[i] = False
     room -= pre[b]
     lam = ratio[band[b]]
-    upper = value + room * lam + 0.01  # bound of the relaxation, rounding included
+    upper = value + room * lam + 0.02  # bound of the relaxation, rounding included
     # Greedy fill after the break item gives the first set to beat.
     best = value
     extra = []
@@ -153,9 +155,9 @@ def solve(w, v, cap):
         if few or most >= 0 and not whole:
             # Every item that can change sides; outside the band those are light.
             far = int(min(gap / (min(hi - lam, lam - lo) or 1e-99), cap))  # whole: compares faster
-            light = [i for i, a in enumerate(w) if a <= far]
+            light = list(compress(every, [a <= far for a in w]))
             back = -gap
-            near = [i for i in ({*band, *light} if light else band) if back <= v[i] - lam * w[i] <= gap]
+            near = [*{i for i in band + light if back <= v[i] - lam * w[i] <= gap}]
             whole = True
             if gap < most and loss.keys() >= {*near}:
                 break
@@ -183,7 +185,7 @@ def solve(w, v, cap):
         break
     for i in extra:
         take[i] = not take[i]
-    return list(compress(range(n), take))
+    return list(compress(every, take))
 
 
 def main():

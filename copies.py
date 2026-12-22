@@ -1,5 +1,5 @@
 """Many copies of a few kinds of item: list how many of each kind change sides."""
-SH = 44
+SH = 45
 MASK = (1 << SH) - 1
 
 
