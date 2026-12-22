@@ -96,10 +96,6 @@ def solve(w, v, cap):
         if sum([w[i] for i in top]) <= cap:
             return top
     ratio = list(map(truediv, v, w))
-    take = [False] * n
-    value = 0
-    room = cap
-    band = range(n)
     lo = -1e99
     hi = 1e99
     if n > 400:
@@ -110,21 +106,21 @@ def solve(w, v, cap):
         pick = sorted(range(len(ws)), key=some.__getitem__, reverse=True)
         run = list(accumulate([ws[i] for i in pick]))
         at = bisect_right(run, cap * run[-1] / total)
+        if at > 19:
+            hi = some[pick[at - 20]]
         if at < len(ws) - 20:
-            top = some[pick[at - 20]] if at > 19 else 1e99
-            low = some[pick[at + 20]]
-            above = [r > top for r in ratio]
-            left = cap - sum(compress(w, above))
-            some = [i for i, r in enumerate(ratio) if low <= r <= top]
-            if 0 <= left < sum([w[i] for i in some]):
-                take = above
-                value = sum(compress(v, above))
-                room = left
-                band = some
-                lo = low
-                hi = top
-    band = sorted(band, key=ratio.__getitem__, reverse=True)
-    pre = [0, *accumulate([w[i] for i in band])]
+            lo = some[pick[at + 20]]
+    while True:
+        take = [r > hi for r in ratio]
+        room = cap - sum(compress(w, take))
+        band = [i for i, r in enumerate(ratio) if lo <= r <= hi]
+        band.sort(key=ratio.__getitem__, reverse=True)
+        pre = [0, *accumulate([w[i] for i in band])]
+        if 0 <= room < pre[-1]:
+            break
+        lo = -1e99  # a bad guess: sort them all
+        hi = 1e99
+    value = sum(compress(v, take))
     b = bisect_right(pre, room) - 1
     for i in band[:b]:
         take[i] = True
