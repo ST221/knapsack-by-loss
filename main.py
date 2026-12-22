@@ -154,7 +154,10 @@ def by_weight(w, cap, plus):
     under = cap - low[count - 1]
     over = total - low[n - count - 1] - cap
     if min(under, over) * 5 < w[order[-1]] * 3:
-        if under <= over:
+        got = None
+        if (count * (n - count)) ** 2 < w[order[-1]] << 4:
+            pass  # too few exchanges for a match to be likely
+        elif under <= over:
             got = hit(w, order[:count], order[count:], under, 2)
         else:
             got = hit(w, order[n - count:], order[:n - count], -over, 2)
@@ -184,14 +187,16 @@ def by_multiple(w, cap):
     n = len(w)
     ids = list(range(n))
     # Groups large enough for several exact matches to be likely, 12 items at most.
-    half = min(12, (max(w).bit_length() >> 1) + 3) if n > 24 else n >> 1
-    size = 24 if n <= 24 else half + half
+    half = min(12, n >> 1, (max(w).bit_length() >> 1) + 3)
     for turn in range(16):
+        if n < 25 and turn > 1:
+            half = n + 1 >> 1
+        size = half + half
         one = ids[:half]
         two = ids[half:size]
         need = cap
         got = []
-        if n > 24:
+        if n > size:
             aim = cap - (sum([w[i] for i in ids[:size]]) >> 1)
             for i in ids[size:]:
                 if w[i] <= aim:
@@ -210,7 +215,7 @@ def by_multiple(w, cap):
         both = where.keys() & {need - x for x in a}
         if both:
             y = min(both)
-        elif n <= 24:
+        elif n <= size:
             ys = sorted(where)
             y = -1
             far = need + 1
@@ -223,8 +228,7 @@ def by_multiple(w, cap):
             need -= far
         else:
             ids = ids[17:] + ids[:17]
-            half = min(12, half + 1)
-            size = half + half
+            half = min(12, n >> 1, half + 1)
             continue
         x = a.index(need - y)
         y = where[y]
