@@ -6,17 +6,17 @@ or when filling its room at the next ratio cannot beat the best set so far. Equa
 equal states, which merge, so many copies stay cheap. When few items are left, their subsets are
 joined to the states at once.
 """
-from bisect import bisect_left
+from _bisect import bisect_left
 
 SH = 44
 MASK = (1 << SH) - 1
 
 
-def core(w, v, cap, start, near, ratio, plus, lam, upper, best):
+def core(w, v, cap, start, near, ratio, take, lam, upper, best):
     """Items to flip for the best set, or nothing when no set beats best."""
     near.sort(key=ratio.__getitem__, reverse=True)
-    left = [i for i in near if i in plus]
-    right = [i for i in near if i not in plus]
+    left = [i for i in near if take[i]]
+    right = [i for i in near if not take[i]]
     right.reverse()
     found = None
     states = [start]

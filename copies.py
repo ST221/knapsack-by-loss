@@ -3,7 +3,7 @@ SH = 44
 MASK = (1 << SH) - 1
 
 
-def copies(w, v, cap, start, near, loss, plus, gap, item, best):
+def copies(w, v, cap, start, near, loss, take, gap, item, best):
     """Best flips when near holds many copies of a few kinds, or None when that needs core.py.
 
     A kind other than the break item's costs its loss for each copy flipped, so within the gap few
@@ -18,13 +18,13 @@ def copies(w, v, cap, start, near, loss, plus, gap, item, best):
             kinds[key] = [i]
     a, c = key = w[item], v[item]
     free = kinds.pop(key)
-    out = [i for i in free if i not in plus]
+    out = [i for i in free if not take[i]]
     held = len(free) - len(out)
     states = [(start, gap, ())]
     for (wt, val), ids in kinds.items():
         d = (wt << SH) + val
-        if ids[0] in plus:
-            if ids[-1] not in plus:
+        if take[ids[0]]:
+            if not take[ids[-1]]:
                 return None
             d = -d
         q = loss[ids[0]]
@@ -50,4 +50,4 @@ def copies(w, v, cap, start, near, loss, plus, gap, item, best):
         return ()
     got, k = pick
     flip = [i for ids in got for i in ids]
-    return flip + (out[:k] if k >= 0 else [i for i in free if i in plus][k:])
+    return flip + (out[:k] if k >= 0 else [i for i in free if take[i]][k:])

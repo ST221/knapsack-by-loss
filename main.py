@@ -12,164 +12,124 @@ a number of items): exchanges are matched in pairs to hit the target exactly, wh
 optimum (by_weight.py and by_multiple below). When no pair hits, the general method decides.
 """
 import os
-from bisect import bisect_left, bisect_right
+from _bisect import bisect_left, bisect_right
 from _operator import truediv
 from itertools import accumulate, compress
 
 SH = 44  # bits for the value
 MASK = (1 << SH) - 1
-HALF = 1 << 43
 parts = {}
 
 
 def part(name):
     """A function from a file of its own: most tests do without it, and reading it costs time."""
     if name not in parts:
-        with open(f'{__file__[:-7]}{name}.py', 'rb', 0) as f:
-            exec(compile(f.read(), name, 'exec'), parts)
+        exec(open(f'{__file__[:-7]}{name}.py', 'rb', 0).read(), parts)
     return parts[name]
 
 
 parts['part'] = part
 
 
-def grow(half, w, v, loss, most):
-    """Every subset of half (signed items) whose losses add up to most or less."""
+def grow(half, most):
+    """Every subset of half (loss, change) whose losses add up to most or less."""
     sums = [0]
     lost = [0.0]
-    marks = []
-    for i, sign in reversed(half):  # large losses first keep the lists short for longest
-        q = loss[i]
-        d = ((w[i] << SH) + v[i]) * sign
+    for q, d in reversed(half):  # large losses first keep the lists short for longest
         left = most - q
-        marks.append((i, len(sums), left))
         sums += [x + d for x, y in zip(sums, lost) if y <= left]
         lost += [y + q for y in lost if y <= left]
         if len(sums) > 8000:
-            return None, None, None
-    return sums, lost, marks
+            return None
+    return sums
 
 
-def trace(k, lost, marks):
-    """Items of the subset at index k of a grown list."""
-    got = []
-    for i, size, left in reversed(marks):
-        if k >= size:
-            got.append(i)
-            k -= size
-            for j, y in enumerate(lost):
-                if y <= left:
-                    if not k:
-                        break
-                    k -= 1
-            k = j
-    return got
+def match(w, v, cap, start, ids, loss, take, most):
+    """Best value and flips over subsets of ids that lose most or less; None when there are too many.
 
-
-def flips(w, v, cap, start, near, loss, plus, upper, best):
-    """Best way to flip items of near, or None when that takes too many subsets.
-
-    A set is worth the bound minus the losses of its flips (and of its free room), so once the
-    best set is within most of the bound, subsets losing more than most cannot matter. most
-    begins small and doubles until that holds.
+    The low m bits of a sum name the items flipped.
     """
-    near.sort(key=loss.__getitem__)
-    gap = upper - best - 1
-    size = 20
-    most = min(gap, loss[near[size - 1]]) if len(near) > size else gap
-    flipped = ()
-    while True:
-        use = [(i, -1 if i in plus else 1) for i in near if loss[i] <= most]
-        a, la, ma = grow(use[::2], w, v, loss, most)
-        if not a:
-            return None
-        b, lb, mb = grow(use[1::2], w, v, loss, most)
-        if not b:
-            return None
-        keys = []
-        top = -1
-        for y in sorted(b):
-            p = (y + HALF) & MASK
-            if p > top:
-                top = p
-                keys.append(y)
-        end = ((cap + 1) << SH) - start
-        both = [x + keys[k - 1] if (k := bisect_left(keys, end - x)) else -start for x in a]
-        z = max([(x + start) & MASK for x in both])
-        if z > best:
-            best = z
-            k = [(x + start) & MASK for x in both].index(z)
-            flipped = trace(k, la, ma) + trace(b.index(both[k] - a[k]), lb, mb)
-            gap = upper - best - 1
-        if gap <= most:
-            return flipped
-        size += 4
-        most = min(gap, max(most * 2, loss[near[size - 1]])) if len(near) > size else gap
+    m = len(ids)
+    use = [(loss[i], ((w[i] << SH) + v[i] << m) * (-1 if take[i] else 1) + (1 << k)) for k, i in enumerate(ids)]
+    a = grow(use[::2], most)
+    b = a and grow(use[1::2], most)
+    if not b:
+        return None
+    mask = (1 << SH + m) - 1
+    half = mask >> 1
+    keys = []
+    top = -1
+    for y in sorted(b):
+        p = (y + half) & mask
+        if p > top:
+            top = p
+            keys.append(y)
+    s = start << m
+    end = (cap + 1 << SH + m) - s
+    z = max([(x + s + keys[k - 1]) & mask if (k := bisect_left(keys, end - x)) else 0 for x in a])
+    return z >> m, [i for k, i in enumerate(ids) if z >> k & 1]
 
 
 def solve(w, v, cap):
     n = len(w)
-    if sum(w) <= cap:
+    total = sum(w)
+    if total <= cap:
         return range(n)
     most = max(w)
     if most > cap:
-        ids = [i for i in range(n) if w[i] <= cap]
-        if not ids:
-            return ids
-        return [ids[i] for i in solve([w[i] for i in ids], [v[i] for i in ids], cap)]
-    w0 = w[0]
-    v0 = v[0]
-    if n > 2:
+        v = [b if a <= cap else 0 for a, b in zip(w, v)]  # worth nothing, so never chosen
+    elif n > 2:
+        w0 = w[0]
+        v0 = v[0]
         plus = v0 - w0
-        if v[1] - w[1] == plus and v[2] - w[2] == plus and all([b - a == plus for a, b in zip(w, v)]) and plus:
+        got = None
+        if plus and all(b - a == plus for a, b in zip(w, v)):
             got = part('by_weight')(w, cap, plus)
-            if got:
-                return got
-        elif v[1] * w0 == v0 * w[1] and v[2] * w0 == v0 * w[2] and all([b * w0 == v0 * a for a, b in zip(w, v)]):
+        elif all(b * w0 == v0 * a for a, b in zip(w, v)):
             got = part('by_multiple')(w, cap)
-            if got:
-                return got
-    if min(w) * 2 > most:
+        if got:
+            return got
+    if min(w[:9]) * 2 > most < min(w) * 2:
         # Weights much alike: no set holds more items than the lightest ones that fit together, so
         # that many of the most valuable items are the best set if they fit.
         top = sorted(range(n), key=v.__getitem__, reverse=True)[:bisect_right(list(accumulate(sorted(w))), cap)]
         if sum([w[i] for i in top]) <= cap:
             return top
     ratio = list(map(truediv, v, w))
-    # Find the break item, sorting only a band around it when there are many items.
-    base = room = None
+    take = [False] * n
+    value = 0
+    room = cap
+    band = range(n)
+    lo = -1e99
+    hi = 1e99
     if n > 400:
+        # Guess the ratio of the break item from a sample, then sort only a band around it.
         step = n // 400 + 1
         some = ratio[::step]
         ws = w[::step]
-        m = len(some)
-        pick = sorted(range(m), key=some.__getitem__, reverse=True)
+        pick = sorted(range(len(ws)), key=some.__getitem__, reverse=True)
         run = list(accumulate([ws[i] for i in pick]))
-        at = bisect_right(run, cap * run[-1] / sum(w))
-        hi = some[pick[at - 20]] if at >= 20 else 1e99
-        lo = some[pick[at + 20]] if at + 20 < m else -1.0
-        above = [r > hi for r in ratio]
-        room = cap - sum(compress(w, above))
-        band = [i for i, r in enumerate(ratio) if lo <= r <= hi]
-        if room < 0 or sum([w[i] for i in band]) <= room:
-            base = None
-        else:
-            base = list(compress(range(n), above))
-            value = sum(compress(v, above))
-    if base is None:
-        base = []
-        value = 0
-        room = cap
-        hi = 1e99
-        band = range(n)
+        at = bisect_right(run, cap * run[-1] / total)
+        if 19 < at < len(ws) - 20:
+            top = some[pick[at - 20]]
+            low = some[pick[at + 20]]
+            above = [r > top for r in ratio]
+            left = cap - sum(compress(w, above))
+            some = [i for i, r in enumerate(ratio) if low <= r <= top]
+            if 0 <= left < sum([w[i] for i in some]):
+                take = above
+                value = sum(compress(v, above))
+                room = left
+                band = some
+                lo = low
+                hi = top
     band = sorted(band, key=ratio.__getitem__, reverse=True)
-    pre = list(accumulate([w[i] for i in band]))
-    b = bisect_right(pre, room)
-    value += sum([v[i] for i in band[:b]])
-    base += band[:b]
-    if b:
-        room -= pre[b - 1]
-    weight = cap - room
+    pre = [0, *accumulate([w[i] for i in band])]
+    b = bisect_right(pre, room) - 1
+    for i in band[:b]:
+        take[i] = True
+        value += v[i]
+    room -= pre[b]
     lam = ratio[band[b]]
     upper = value + room * lam + 0.01  # bound of the relaxation, rounding included
     # Greedy fill after the break item gives the first set to beat.
@@ -182,27 +142,52 @@ def solve(w, v, cap):
             best += v[i]
             extra.append(i)
     gap = upper - best - 1
-    if gap < 0:
-        return base + extra
-    # Only items with a loss inside the gap can change sides.
-    back = -gap
-    near = [i for i, a, c in zip(range(n), w, v) if back <= c - lam * a <= gap]
-    head = set(band[:b])
-    plus = {i for i in near if ratio[i] > hi or i in head}
-    loss = {i: abs(v[i] - lam * w[i]) for i in near}
-    start = (weight << SH) + value
-    got = None
-    if len({(w[i], v[i]) for i in near}) * 4 >= len(near) * 3:
-        got = flips(w, v, cap, start, near, loss, plus, upper, best)
-    else:
-        got = part('copies')(w, v, cap, start, near, loss, plus, gap, band[b], best)
-    if got is None:
-        got = part('core')(w, v, cap, start, near, ratio, plus, lam, upper, best)
-    if not got:
-        return base + extra
-    inside = set(base)
-    inside.symmetric_difference_update(got)
-    return inside
+    start = (cap - room << SH) + value
+    # A set is worth the bound minus the losses of its flips (and of its free room), so once the
+    # best set is within most of the bound, subsets losing more than most cannot matter. The first
+    # try takes items next to the break item only: it mostly brings the best set close to the bound,
+    # and then few items have a loss inside the gap.
+    near = band[max(b - 30, 0):b + 30]
+    few = len({(w[i], v[i]) for i in near}) * 4 < len(near) * 3
+    whole = len(near) == n
+    size = 20
+    most = -1
+    loss = {}
+    while gap >= 0 and not (whole and gap <= most):
+        if few or most >= 0 and not whole:
+            # Every item that can change sides; outside the band those are light.
+            far = gap / (min(hi - lam, lam - lo) or 1e-99)
+            light = [i for i, a in enumerate(w) if a <= far]
+            back = -gap
+            near = [i for i in ({*band, *light} if light else band) if back <= v[i] - lam * w[i] <= gap]
+            whole = True
+            if gap < most and loss.keys() >= {*near}:
+                break
+        loss = {i: abs(v[i] - lam * w[i]) for i in near}
+        near.sort(key=loss.__getitem__)
+        if few:
+            got = part('copies')(w, v, cap, start, near, loss, take, gap, band[b], best)
+        else:
+            if whole:
+                most = min(gap, max(most * 2, loss[near[size - 1]])) if len(near) > size else gap
+                ids = [i for i in near if loss[i] <= most]
+                size += 4
+            else:
+                most = loss[near[size]]
+                ids = near[:size]
+            got = match(w, v, cap, start, ids, loss, take, min(most, gap))
+            if got:
+                if got[0] > best:
+                    best, extra = got
+                    gap = upper - best - 1
+                continue
+        if got is None:
+            got = part('core')(w, v, cap, start, near, ratio, take, lam, upper, best)
+        extra = got or extra
+        break
+    for i in extra:
+        take[i] = not take[i]
+    return list(compress(range(n), take))
 
 
 def main():

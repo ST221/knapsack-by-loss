@@ -1,5 +1,5 @@
 """Items whose value is their weight plus a constant: aim at an exact weight for each count."""
-from bisect import bisect_left, bisect_right
+from _bisect import bisect_left, bisect_right
 from itertools import accumulate
 
 

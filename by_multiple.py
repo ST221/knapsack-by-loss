@@ -1,5 +1,5 @@
 """Items whose value is a multiple of their weight: fill the capacity exactly."""
-from bisect import bisect_right
+from _bisect import bisect_right
 
 
 def by_multiple(w, cap):
