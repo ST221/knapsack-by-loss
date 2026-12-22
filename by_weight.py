@@ -3,40 +3,6 @@ from bisect import bisect_left, bisect_right
 from itertools import accumulate
 
 
-def hit(w, inside, outside, need, turns=40):
-    """Exchange one or two items each way so that the weight grows by exactly need."""
-    for turn in range(turns):
-        if not need:
-            return inside
-        few_in = inside if len(inside) < 35 else inside[:17] + inside[-17:]
-        few_out = outside if len(outside) < 35 else outside[:17] + outside[-17:]
-        moves = {w[j] - w[i]: (i, j) for i in few_in for j in few_out}
-        pair = None
-        if need in moves:
-            pair = (moves[need],)
-        else:
-            for d in moves.keys() & {need - d for d in moves}:
-                p = moves[d]
-                q = moves[need - d]
-                if p[0] != q[0] and p[1] != q[1]:
-                    pair = (p, q)
-                    break
-        if pair:
-            for i, j in pair:
-                inside.remove(i)
-                inside.append(j)
-            return inside
-        if not few_in or not few_out:
-            return None
-        # Another start: exchange one item each way and look again.
-        i = inside.pop(turn * 7 % len(inside))
-        j = outside.pop(turn * 5 % len(outside))
-        inside.insert(0, j)
-        outside.insert(0, i)
-        need += w[i] - w[j]
-    return None
-
-
 def sums(costs, most, others):
     """By size, sorted (sum << n) + mask of the subsets of costs that can still matter.
 
@@ -145,24 +111,6 @@ def by_weight(w, cap, plus):
     under = cap - low[count - 1]
     over = total - low[n - count - 1] - cap
     if min(under, over) * 3 < w[order[-1]] * 4:
-        got = None
-        if (count * (n - count)) ** 2 < w[order[-1]] << 4:
-            pass  # too few exchanges for a match to be likely
-        elif under <= over:
-            got = hit(w, order[:count], order[count:], under, 2)
-        else:
-            got = hit(w, order[n - count:], order[:n - count], -over, 2)
-        if got:
-            return got
         got, miss = from_end(w, order, count, min(under, over), under <= over)
         return got if got and bound - miss >= second else None
-    # The heaviest run of count neighbours by weight that fits.
-    lo, hi = 0, n - count
-    while lo < hi:
-        mid = (lo + hi + 1) >> 1
-        if low[mid + count - 1] - low[mid - 1] <= cap:
-            lo = mid
-        else:
-            hi = mid - 1
-    size = low[lo + count - 1] - (low[lo - 1] if lo else 0)
-    return hit(w, order[lo:lo + count], order[:lo] + order[lo + count:], cap - size)
+    return part('exchange')(w, order, low, count, cap)

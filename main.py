@@ -30,6 +30,9 @@ def part(name):
     return parts[name]
 
 
+parts['part'] = part
+
+
 def grow(half, w, v, loss, most):
     """Every subset of half (signed items) whose losses add up to most or less."""
     sums = [0]
