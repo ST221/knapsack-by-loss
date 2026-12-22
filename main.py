@@ -32,9 +32,9 @@ def part(name):
 parts['part'] = part
 
 
-def grow(half, most):
-    """Every subset of half (loss, change) whose losses add up to most or less."""
-    sums = [0]
+def grow(half, most, base):
+    """base plus every subset of half (loss, change) whose losses add up to most or less."""
+    sums = [base]
     lost = [0.0]
     left = -1
     for r, d in reversed(half):  # large losses first keep the lists short for longest
@@ -54,8 +54,8 @@ def match(w, v, cap, start, ids, loss, take, most):
     """
     m = len(ids)
     use = [(loss[i], ((w[i] << SH) + v[i] << m) * (-1 if take[i] else 1) + (1 << k)) for k, i in enumerate(ids)]
-    a = grow(use[::2], most)
-    b = a and grow(use[1::2], most)
+    a = grow(use[::2], most, start << m)
+    b = a and grow(use[1::2], most, 0)
     if not b:
         return None
     mask = (1 << SH + m) - 1
@@ -67,9 +67,8 @@ def match(w, v, cap, start, ids, loss, take, most):
         if p > top:
             top = p
             keys.append(y)
-    s = start << m
-    end = (cap + 1 << SH + m) - s
-    z = max([(x + s + keys[k - 1]) & mask if (k := bisect_left(keys, end - x)) else 0 for x in a])
+    end = cap + 1 << SH + m
+    z = max([x + keys[k - 1] & mask if (k := bisect_left(keys, end - x)) else 0 for x in a])
     return z >> m, [i for k, i in enumerate(ids) if z >> k & 1]
 
 
