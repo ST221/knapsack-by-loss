@@ -5,16 +5,30 @@ from bisect import bisect_right
 def by_multiple(w, cap):
     """value is a multiple of weight: fill the capacity exactly.
 
-    Two groups of at most 12 items stay open, the others are packed greedily; every subset sum of
-    one group is matched with the sum it needs from the other. With 24 items or fewer the groups
-    hold them all, so the closest pair is the optimum.
+    Two groups of a dozen or so items stay open, the others are packed greedily; every subset sum of
+    one group is matched with the sum it needs from the other. With 36 items or fewer the groups
+    hold them all in the end, so the closest pair is the optimum.
     """
     n = len(w)
     ids = list(range(n))
-    # Groups large enough for several exact matches to be likely, 12 items at most.
-    half = min(12, n >> 1, (max(w).bit_length() >> 1) + 3)
+    total = sum(w)
+    shift = 17
+    if n > 36:
+        if cap * 4 > total * 3:
+            # Fill the part left out instead.
+            left = by_multiple(w, total - cap)
+            return left and list(set(ids).difference(left))
+        if cap * 4 < total:
+            # Open light items, or half of what is open would weigh more than the capacity.
+            ids.sort(key=w.__getitem__)
+            shift = 3
+    # Groups large enough for several exact matches to be likely, 12 items at most unless the
+    # weights are so large that this would seldom do.
+    bits = max(w).bit_length()
+    big = max(12, (bits >> 1) + 1)
+    half = min(big, n >> 1, (bits >> 1) + 3)
     for turn in range(16):
-        if n < 25 and turn > 1:
+        if n < 37 and turn > (1 if n < 25 else 4):
             half = n + 1 >> 1
         size = half + half
         one = ids[:half]
@@ -52,8 +66,8 @@ def by_multiple(w, cap):
                         y = q
             need -= far
         else:
-            ids = ids[17:] + ids[:17]
-            half = min(12, n >> 1, half + 1)
+            ids = ids[shift:] + ids[:shift]
+            half = min(big + 1, n >> 1, half + 1)
             continue
         x = a.index(need - y)
         y = where[y]
