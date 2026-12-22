@@ -2,8 +2,9 @@
 
 Plain instances use an expanding core. Price every unit of weight at the ratio of the break item;
 each item then has a loss, what it costs to go against that price. Items whose loss closes the gap
-to the best set found are fixed, and a window grows around the break item over the others. A state
-is one integer, weight * 2^44 + value, so a sorted list of integers is a list of states by weight.
+to the best set found are fixed. The others are split into two halves; in each half every subset
+with little enough loss is listed, and the two lists are matched. A set of flips is one integer,
+weight * 2^44 + value. Many copies of a few items go to the expanding core in core.py.
 
 Where value is weight plus a constant, or a multiple of weight, the bound is a target weight (with
 a number of items): exchanges are matched in pairs to hit the target exactly, which proves the
@@ -377,173 +378,33 @@ def solve(w, v, cap):
     gap = upper - best - 1
     if gap < 0:
         return base + extra
-    # A better first set: every way to flip the few items on both sides of the break.
-    side = 8 if n > 60 else 5
-    outs = band[max(0, b - side):b]
-    ins = band[b:b + side]
-    one = [(weight << SH) + value]
-    for i in outs:
-        d = (w[i] << SH) + v[i]
-        one += [x - d for x in one]
-    two = [0]
-    for i in ins:
-        d = (w[i] << SH) + v[i]
-        two += [x + d for x in two]
-    pos = sorted(range(len(two)), key=two.__getitem__)
-    top = -1
-    tops = []
-    keys = []
-    for k in pos:
-        p = two[k] & MASK
-        if p > top:
-            top = p
-            tops.append(k)
-            keys.append(two[k])
-    end = (cap + 1) << SH
-    got = [x + keys[bisect_left(keys, end - x) - 1] if x < end else 0 for x in one]
-    z = max([x & MASK for x in got])
-    if z > best:
-        best = z
-        k = [x & MASK for x in got].index(z)
-        q = tops[bisect_left(keys, end - one[k]) - 1]
-        drop = {i for j, i in enumerate(outs) if k >> j & 1}
-        first = [i for i in base if i not in drop] if drop else base[:]
-        first += [i for j, i in enumerate(ins) if q >> j & 1]
-        gap = upper - best - 1
-        if gap < 0:
-            return first
-    else:
-        first = base + extra
     # Only items with a loss inside the gap can change sides.
     back = -gap
     near = [i for i, a, c in zip(range(n), w, v) if back <= c - lam * a <= gap]
     head = set(band[:b])
     plus = {i for i in near if ratio[i] > hi or i in head}
     loss = {i: abs(v[i] - lam * w[i]) for i in near}
-    got = None if len({(w[i], v[i]) for i in near}) * 4 < len(near) * 3 else flips(w, v, cap, (weight << SH) + value, near, loss, plus, upper, best)
-    if got is not None:
-        if not got:
-            return first
-        inside = set(base)
-        inside.symmetric_difference_update(got)
-        return list(inside)
-    near.sort(key=ratio.__getitem__, reverse=True)
-    head = set(band[:b])
-    left = [i for i in near if ratio[i] > hi or i in head]
-    head.update(left)
-    right = [i for i in near if i not in head]
-    right.reverse()
-    found = None
-    states = [(weight << SH) + value]
-    limit = (cap + 1) << SH
-    levels = []
-    turn = True
-    while states:
-        gap = upper - best - 1
-        if gap < 0:
-            states = None
-            break
-        while left and v[left[-1]] - lam * w[left[-1]] > gap:
-            left.pop()
-        while right and lam * w[right[-1]] - v[right[-1]] > gap:
-            right.pop()
-        size = len(states)
-        if size > 15:
-            if size > 63:
-                left = [i for i in left if v[i] - lam * w[i] <= gap]
-                right = [i for i in right if lam * w[i] - v[i] <= gap]
-            if 1 << (len(left) + len(right)) <= size * 8:
-                break
-        if right and (turn or not left):
-            i = right.pop()
-            d = (w[i] << SH) + v[i]
-        elif left:
-            i = left.pop()
-            d = -((w[i] << SH) + v[i])
-        else:
-            break
-        turn = not turn
-        levels.append((i, d, states))
-        merged = states + [x + d for x in states]
-        merged.sort()
-        k = bisect_left(merged, limit)
-        top = -1
-        states = []
-        keep = states.append
-        rt = ratio[right[-1]] if right else 0.0
-        fit = merged[:k]
-        if fit:
-            z = max([x & MASK for x in fit])
-            if z > best:
-                best = z
-                found = (len(levels), next(x for x in fit if x & MASK == z))
-        need = best + 0.99
-        for x in fit:
-            p = x & MASK
-            if p > top:
-                top = p
-                if p + (cap - (x >> SH)) * rt >= need:
-                    keep(x)
-        if left:
-            rs = ratio[left[-1]]
-            for x in merged[k:]:
-                p = x & MASK
-                if p > top:
-                    top = p
-                    if p + (cap - (x >> SH)) * rs >= need:
-                        keep(x)
-    else:
-        left = right = None
-    rest = None
-    if states and gap >= 0 and (left or right):
-        # Few items are left: join the states with every useful subset of them.
-        off = sum([(w[i] << SH) + v[i] for i in left])
-        subs = [0]
-        steps = []
-        for i in left + right:
-            d = (w[i] << SH) + v[i]
-            steps.append((i, d, subs))
-            more = subs + [x + d for x in subs]
-            more.sort()
-            subs = []
-            top = -1
-            for x in more:
-                p = x & MASK
-                if p > top:
-                    top = p
-                    subs.append(x)
-        end = limit + off
-        ends = [bisect_left(subs, end - x) for x in states]
-        joined = [x + subs[k - 1] if k else 0 for x, k in zip(states, ends)]
-        z = max([(x - off) & MASK if x else 0 for x in joined])
-        if z > best:
-            for x, k in zip(states, ends):
-                if k and (x + subs[k - 1] - off) & MASK == z:
-                    break
-            found = len(levels), x
-            rest = subs[k - 1]
-    if found is None:
-        return first
-    level, x = found
+    start = (weight << SH) + value
+    got = None
+    if len({(w[i], v[i]) for i in near}) * 4 >= len(near) * 3:
+        got = flips(w, v, cap, start, near, loss, plus, upper, best)
+    if got is None:
+        got = core(w, v, cap, start, near, ratio, plus, lam, upper, best)
+    if not got:
+        return base + extra
     inside = set(base)
-    if rest is not None:
-        inside.difference_update(left)
-        for i, d, before in reversed(steps):
-            k = bisect_left(before, rest)
-            if k == len(before) or before[k] != rest:
-                rest -= d
-                inside.add(i)
-    while level:
-        level -= 1
-        i, d, before = levels[level]
-        k = bisect_left(before, x)
-        if k == len(before) or before[k] != x:
-            x -= d
-            if d > 0:
-                inside.add(i)
-            else:
-                inside.discard(i)
+    inside.symmetric_difference_update(got)
     return list(inside)
+
+
+def core(*args):
+    """The expanding core lives in core.py: few files need it, and reading it costs time."""
+    global core
+    space = {}
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'core.py'), 'rb') as f:
+        exec(compile(f.read(), 'core.py', 'exec'), space)
+    core = space['core']
+    return core(*args)
 
 
 def main():
