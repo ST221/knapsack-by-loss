@@ -16,7 +16,7 @@ from bisect import bisect_left, bisect_right
 from _operator import truediv
 from itertools import accumulate, compress
 
-SH = 44
+SH = 44  # bits for the value
 MASK = (1 << SH) - 1
 HALF = 1 << 43
 parts = {}
