@@ -47,10 +47,11 @@ def sums(costs, most, others):
     for x in sorted(others):
         ends.append(ends[-1] - (x << n))
     rows = [[0]]
-    for i in sorted(range(n), key=costs.__getitem__):
+    # Large costs first: the lists stay short for longest.
+    for i in sorted(range(n), key=costs.__getitem__, reverse=True):
         d = (costs[i] << n) + (1 << i)
         if d >= ends[1]:
-            break
+            continue
         if len(rows) < len(ends):
             rows.append([])
         for m in range(len(rows) - 1, 0, -1):

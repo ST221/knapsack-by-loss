@@ -35,14 +35,14 @@ def grow(half, w, v, loss, most):
     sums = [0]
     lost = [0.0]
     marks = []
-    for i, sign in half:
+    for i, sign in reversed(half):  # large losses first keep the lists short for longest
         q = loss[i]
         d = ((w[i] << SH) + v[i]) * sign
         left = most - q
         marks.append((i, len(sums), left))
         sums += [x + d for x, y in zip(sums, lost) if y <= left]
         lost += [y + q for y in lost if y <= left]
-        if len(sums) > 4000:
+        if len(sums) > 8000:
             return None, None, None
     return sums, lost, marks
 
