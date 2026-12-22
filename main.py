@@ -16,11 +16,12 @@ from itertools import accumulate, compress
 
 SH = 44
 MASK = (1 << SH) - 1
+HALF = 1 << 43
 
 
-def hit(w, inside, outside, need):
+def hit(w, inside, outside, need, turns=40):
     """Exchange one or two items each way so that the weight grows by exactly need."""
-    for turn in range(40):
+    for turn in range(turns):
         if not need:
             return inside
         few_in = inside if len(inside) < 35 else inside[:17] + inside[-17:]
@@ -152,6 +153,12 @@ def by_weight(w, cap, plus):
     under = cap - low[count - 1]
     over = total - low[n - count - 1] - cap
     if min(under, over) * 5 < w[order[-1]] * 3:
+        if under <= over:
+            got = hit(w, order[:count], order[count:], under, 2)
+        else:
+            got = hit(w, order[n - count:], order[:n - count], -over, 2)
+        if got:
+            return got
         got, miss = from_end(w, order, count, min(under, over), under <= over)
         return got if got and bound - miss >= second else None
     # The heaviest run of count neighbours by weight that fits.
@@ -175,15 +182,17 @@ def by_multiple(w, cap):
     """
     n = len(w)
     ids = list(range(n))
-    half = 12 if n > 23 else n >> 1
+    # Groups large enough for several exact matches to be likely, 12 items at most.
+    half = min(12, (max(w).bit_length() >> 1) + 3) if n > 24 else n >> 1
+    size = 24 if n <= 24 else half + half
     for turn in range(16):
         one = ids[:half]
-        two = ids[half:24]
+        two = ids[half:size]
         need = cap
         got = []
         if n > 24:
-            aim = cap - (sum([w[i] for i in ids[:24]]) >> 1)
-            for i in ids[24:]:
+            aim = cap - (sum([w[i] for i in ids[:size]]) >> 1)
+            for i in ids[size:]:
                 if w[i] <= aim:
                     aim -= w[i]
                     need -= w[i]
@@ -213,6 +222,8 @@ def by_multiple(w, cap):
             need -= far
         else:
             ids = ids[17:] + ids[:17]
+            half = min(12, half + 1)
+            size = half + half
             continue
         x = a.index(need - y)
         y = where[y]
@@ -220,6 +231,80 @@ def by_multiple(w, cap):
         got += [i for k, i in enumerate(two) if y >> k & 1]
         return got
     return None
+
+
+def grow(half, w, v, loss, most):
+    """Every subset of half (signed items) whose losses add up to most or less."""
+    sums = [0]
+    lost = [0.0]
+    marks = []
+    for i, sign in half:
+        q = loss[i]
+        d = ((w[i] << SH) + v[i]) * sign
+        left = most - q
+        marks.append((i, len(sums), left))
+        sums += [x + d for x, y in zip(sums, lost) if y <= left]
+        lost += [y + q for y in lost if y <= left]
+        if len(sums) > 4000:
+            return None, None, None
+    return sums, lost, marks
+
+
+def trace(k, lost, marks):
+    """Items of the subset at index k of a grown list."""
+    got = []
+    for i, size, left in reversed(marks):
+        if k >= size:
+            got.append(i)
+            k -= size
+            for j, y in enumerate(lost):
+                if y <= left:
+                    if not k:
+                        break
+                    k -= 1
+            k = j
+    return got
+
+
+def flips(w, v, cap, start, near, loss, plus, upper, best):
+    """Best way to flip items of near, or None when that takes too many subsets.
+
+    A set is worth the bound minus the losses of its flips (and of its free room), so once the
+    best set is within most of the bound, subsets losing more than most cannot matter. most
+    begins small and doubles until that holds.
+    """
+    near.sort(key=loss.__getitem__)
+    gap = upper - best - 1
+    size = 20
+    most = min(gap, loss[near[size - 1]]) if len(near) > size else gap
+    flipped = ()
+    while True:
+        use = [(i, -1 if i in plus else 1) for i in near if loss[i] <= most]
+        a, la, ma = grow(use[::2], w, v, loss, most)
+        if not a:
+            return None
+        b, lb, mb = grow(use[1::2], w, v, loss, most)
+        if not b:
+            return None
+        keys = []
+        top = -1
+        for y in sorted(b):
+            p = (y + HALF) & MASK
+            if p > top:
+                top = p
+                keys.append(y)
+        end = ((cap + 1) << SH) - start
+        both = [x + keys[k - 1] if (k := bisect_left(keys, end - x)) else -start for x in a]
+        z = max([(x + start) & MASK for x in both])
+        if z > best:
+            best = z
+            k = [(x + start) & MASK for x in both].index(z)
+            flipped = trace(k, la, ma) + trace(b.index(both[k] - a[k]), lb, mb)
+            gap = upper - best - 1
+        if gap <= most:
+            return flipped
+        size += 4
+        most = min(gap, max(most * 2, loss[near[size - 1]])) if len(near) > size else gap
 
 
 def solve(w, v, cap):
@@ -332,6 +417,16 @@ def solve(w, v, cap):
     # Only items with a loss inside the gap can change sides.
     back = -gap
     near = [i for i, a, c in zip(range(n), w, v) if back <= c - lam * a <= gap]
+    head = set(band[:b])
+    plus = {i for i in near if ratio[i] > hi or i in head}
+    loss = {i: abs(v[i] - lam * w[i]) for i in near}
+    got = None if len({(w[i], v[i]) for i in near}) * 4 < len(near) * 3 else flips(w, v, cap, (weight << SH) + value, near, loss, plus, upper, best)
+    if got is not None:
+        if not got:
+            return first
+        inside = set(base)
+        inside.symmetric_difference_update(got)
+        return list(inside)
     near.sort(key=ratio.__getitem__, reverse=True)
     head = set(band[:b])
     left = [i for i in near if ratio[i] > hi or i in head]
