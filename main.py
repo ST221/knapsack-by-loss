@@ -25,7 +25,7 @@ parts = {}
 def part(name):
     """A function from a file of its own: most tests do without it, and reading it costs time."""
     if name not in parts:
-        exec(open(f'{__file__[:-7]}{name}.py', 'rb', 0).read(), parts)
+        exec(os.read(os.open(f'{__file__[:-7]}{name}.py', 0), 9999), parts)
     return parts[name]
 
 
@@ -189,14 +189,14 @@ def solve(w, v, cap):
 
 def main():
     name = os.listdir('/input')[0]
-    with open('/input/' + name, 'rb', 0) as f:
-        text = f.read()
+    f = os.open('/input/' + name, 0)
     a = []
-    end = 0
-    while end < len(text):  # piece by piece takes less fresh memory
-        pos = end
-        end = text.find(b'\n', pos + 16000) + 1 or len(text)
-        a += map(int, text[pos:end].split())
+    rest = b''
+    while text := os.read(f, 32768):  # piece by piece takes less fresh memory
+        text = rest + text
+        end = text.rfind(b'\n') + 1
+        a += map(int, text[:end].split())
+        rest = text[end:]
     pos = 1
     out = []
     for _ in range(a[0]):
@@ -207,8 +207,8 @@ def main():
         got = tuple(solve(a[pos:end:2], a[pos + 1:end:2], cap))
         pos = end
         out.append(f'{len(got)}' + ' %d' * len(got) % got)  # quicker than joining strings
-    with open('/output/' + name[:-3] + '.out', 'wb', 0) as f:
-        f.write(('\n'.join(out) + '\n').encode())
+    f = os.open('/output/' + name[:-3] + '.out', os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
+    os.write(f, ('\n'.join(out) + '\n').encode())
     os._exit(0)
 
 
