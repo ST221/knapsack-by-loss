@@ -41,9 +41,10 @@ def copies(w, v, cap, start, near, loss, take, gap, item, best):
     moves = []
     for (wt, val), ids in kinds.items():
         d = (wt << SH) + val
-        if take[ids[0]]:
-            if not take[ids[-1]]:
-                return None
+        held_here = sum([take[i] for i in ids])
+        if held_here:
+            if held_here < len(ids):
+                return None  # as good a ratio as the break item's: some copies are in, some out
             d = -d
         moves.append((d, loss[ids[0]], ids))
     pick = None
