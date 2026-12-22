@@ -150,7 +150,9 @@ def solve(w, v, cap):
     size = 20
     most = -1
     loss = {}
-    while gap >= 0 and not (whole and gap <= most):
+    # One more unit of value needs a gap of 0.02, less at most 0.005 of rounding. Stopping below 0.01
+    # also keeps the break item, whose loss is 0 but for rounding, inside every gap that is searched.
+    while gap >= 0.01 and not (whole and gap <= most):
         if few or most >= 0 and not whole:
             # Every item that can change sides; outside the band those are light.
             far = int(min(gap / (min(hi - lam, lam - lo) or 1e-99), cap))  # whole: compares faster
