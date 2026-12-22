@@ -11,7 +11,8 @@ optimum. When no pair hits, the core decides.
 """
 import os
 from bisect import bisect_left, bisect_right
-from itertools import accumulate
+from _operator import truediv
+from itertools import accumulate, compress
 
 SH = 44
 MASK = (1 << SH) - 1
@@ -242,35 +243,41 @@ def solve(w, v, cap):
             got = by_multiple(w, cap)
             if got:
                 return got
-    ratio = [b / a for a, b in zip(w, v)]
+    ratio = list(map(truediv, v, w))
     # Find the break item, sorting only a band around it when there are many items.
     base = room = None
     if n > 400:
-        some = ratio[::n // 128]
-        ws = w[::n // 128]
-        pick = sorted(range(len(some)), key=some.__getitem__, reverse=True)
+        step = n // 400 + 1
+        some = ratio[::step]
+        ws = w[::step]
+        m = len(some)
+        pick = sorted(range(m), key=some.__getitem__, reverse=True)
         run = list(accumulate([ws[i] for i in pick]))
         at = bisect_right(run, cap * run[-1] / sum(w))
-        m = len(pick)
-        hi = some[pick[at - 18]] if at >= 18 else 1e99
-        lo = some[pick[at + 18]] if at + 18 < m else -1.0
-        base = [i for i, r in enumerate(ratio) if r > hi]
-        room = cap - sum([w[i] for i in base])
+        hi = some[pick[at - 20]] if at >= 20 else 1e99
+        lo = some[pick[at + 20]] if at + 20 < m else -1.0
+        above = [r > hi for r in ratio]
+        room = cap - sum(compress(w, above))
         band = [i for i, r in enumerate(ratio) if lo <= r <= hi]
         if room < 0 or sum([w[i] for i in band]) <= room:
             base = None
+        else:
+            base = list(compress(range(n), above))
+            value = sum(compress(v, above))
     if base is None:
         base = []
+        value = 0
         room = cap
+        hi = 1e99
         band = range(n)
     band = sorted(band, key=ratio.__getitem__, reverse=True)
     pre = list(accumulate([w[i] for i in band]))
     b = bisect_right(pre, room)
+    value += sum([v[i] for i in band[:b]])
     base += band[:b]
     if b:
         room -= pre[b - 1]
     weight = cap - room
-    value = sum([v[i] for i in base])
     lam = ratio[band[b]]
     upper = value + room * lam + 0.01  # bound of the relaxation, rounding included
     # Greedy fill after the break item gives the first set to beat.
@@ -285,13 +292,51 @@ def solve(w, v, cap):
     gap = upper - best - 1
     if gap < 0:
         return base + extra
+    # A better first set: every way to flip the few items on both sides of the break.
+    side = 8 if n > 60 else 5
+    outs = band[max(0, b - side):b]
+    ins = band[b:b + side]
+    one = [(weight << SH) + value]
+    for i in outs:
+        d = (w[i] << SH) + v[i]
+        one += [x - d for x in one]
+    two = [0]
+    for i in ins:
+        d = (w[i] << SH) + v[i]
+        two += [x + d for x in two]
+    pos = sorted(range(len(two)), key=two.__getitem__)
+    top = -1
+    tops = []
+    keys = []
+    for k in pos:
+        p = two[k] & MASK
+        if p > top:
+            top = p
+            tops.append(k)
+            keys.append(two[k])
+    end = (cap + 1) << SH
+    got = [x + keys[bisect_left(keys, end - x) - 1] if x < end else 0 for x in one]
+    z = max([x & MASK for x in got])
+    if z > best:
+        best = z
+        k = [x & MASK for x in got].index(z)
+        q = tops[bisect_left(keys, end - one[k]) - 1]
+        drop = {i for j, i in enumerate(outs) if k >> j & 1}
+        first = [i for i in base if i not in drop] if drop else base[:]
+        first += [i for j, i in enumerate(ins) if q >> j & 1]
+        gap = upper - best - 1
+        if gap < 0:
+            return first
+    else:
+        first = base + extra
     # Only items with a loss inside the gap can change sides.
     back = -gap
     near = [i for i, a, c in zip(range(n), w, v) if back <= c - lam * a <= gap]
     near.sort(key=ratio.__getitem__, reverse=True)
-    inside = set(base)
-    right = [i for i in near if i not in inside]
-    left = [i for i in near if i in inside]
+    head = set(band[:b])
+    left = [i for i in near if ratio[i] > hi or i in head]
+    head.update(left)
+    right = [i for i in near if i not in head]
     right.reverse()
     found = None
     states = [(weight << SH) + value]
@@ -312,7 +357,7 @@ def solve(w, v, cap):
             if size > 63:
                 left = [i for i in left if v[i] - lam * w[i] <= gap]
                 right = [i for i in right if lam * w[i] - v[i] <= gap]
-            if 1 << (len(left) + len(right)) <= size + size:
+            if 1 << (len(left) + len(right)) <= size * 8:
                 break
         if right and (turn or not left):
             i = right.pop()
@@ -383,8 +428,9 @@ def solve(w, v, cap):
             found = len(levels), x
             rest = subs[k - 1]
     if found is None:
-        return base + extra
+        return first
     level, x = found
+    inside = set(base)
     if rest is not None:
         inside.difference_update(left)
         for i, d, before in reversed(steps):
@@ -402,7 +448,7 @@ def solve(w, v, cap):
                 inside.add(i)
             else:
                 inside.discard(i)
-    return sorted(inside)
+    return list(inside)
 
 
 def main():
