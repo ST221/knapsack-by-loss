@@ -301,11 +301,19 @@ def solve(w, v, cap):
     while states:
         gap = upper - best - 1
         if gap < 0:
+            states = None
             break
         while left and v[left[-1]] - lam * w[left[-1]] > gap:
             left.pop()
         while right and lam * w[right[-1]] - v[right[-1]] > gap:
             right.pop()
+        size = len(states)
+        if size > 15:
+            if size > 63:
+                left = [i for i in left if v[i] - lam * w[i] <= gap]
+                right = [i for i in right if lam * w[i] - v[i] <= gap]
+            if 1 << (len(left) + len(right)) <= size + size:
+                break
         if right and (turn or not left):
             i = right.pop()
             d = (w[i] << SH) + v[i]
@@ -344,9 +352,46 @@ def solve(w, v, cap):
                     top = p
                     if p + (cap - (x >> SH)) * rs >= need:
                         keep(x)
+    else:
+        left = right = None
+    rest = None
+    if states and gap >= 0 and (left or right):
+        # Few items are left: join the states with every useful subset of them.
+        off = sum([(w[i] << SH) + v[i] for i in left])
+        subs = [0]
+        steps = []
+        for i in left + right:
+            d = (w[i] << SH) + v[i]
+            steps.append((i, d, subs))
+            more = subs + [x + d for x in subs]
+            more.sort()
+            subs = []
+            top = -1
+            for x in more:
+                p = x & MASK
+                if p > top:
+                    top = p
+                    subs.append(x)
+        end = limit + off
+        ends = [bisect_left(subs, end - x) for x in states]
+        joined = [x + subs[k - 1] if k else 0 for x, k in zip(states, ends)]
+        z = max([(x - off) & MASK if x else 0 for x in joined])
+        if z > best:
+            for x, k in zip(states, ends):
+                if k and (x + subs[k - 1] - off) & MASK == z:
+                    break
+            found = len(levels), x
+            rest = subs[k - 1]
     if found is None:
         return base + extra
     level, x = found
+    if rest is not None:
+        inside.difference_update(left)
+        for i, d, before in reversed(steps):
+            k = bisect_left(before, rest)
+            if k == len(before) or before[k] != rest:
+                rest -= d
+                inside.add(i)
     while level:
         level -= 1
         i, d, before = levels[level]
