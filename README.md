@@ -32,7 +32,8 @@ instance, the number of chosen items and their indices from 0.
   bundles of several copies, which the method above treats as items (`bundles`).
 - **Weights much alike.** The capacity then fixes how many items fit. If that many of the most
   valuable items fit, they are the best set, and no search is needed.
-- **The rest.** When a list grows too long, an expanding core takes over (`core.py`).
+- **The rest.** When a list grows too long, two other exact searches take turns: depth first over
+  the kinds of items, and an expanding core (`core.py`).
 
 `main.py` holds what most files need; two of its parts stand there as text and are compiled only when
 an instance needs them. The rare parts are separate files, read on demand.

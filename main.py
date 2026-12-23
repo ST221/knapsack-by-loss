@@ -6,8 +6,8 @@ to the best set found are fixed. The others are split into two halves; in each h
 with little enough loss is listed, and the two lists are matched. A first try with the items next to
 the break item finds a good set, so that few items are left to look at. A set of flips is one
 integer: weight * 2^46 + value, then one bit an item. Many copies of a few items are packed into
-bundles of several copies first (bundles), and the few instances with too many subsets go to the
-expanding core (core.py).
+bundles of several copies first (bundles), and the few instances with too many subsets go to
+two other exact searches that take turns (core.py).
 
 Where value is weight plus a constant, the best bound over the number of items is a goal: the lists
 above usually reach it, and that ends the search. If they grow long first, by_weight matches
@@ -173,7 +173,7 @@ def solve(w, v, cap):
                 most = -1
                 size = 20
                 continue
-            extra = part('core')(w, v, cap, start, near, ratio, take, lam, upper, best) or extra
+            extra = part('core')(w, v, cap, start, near, ratio, take, lam, upper, best, packs) or extra
             break
     for i in extra:
         for k in packs.get(i, (i,)):
