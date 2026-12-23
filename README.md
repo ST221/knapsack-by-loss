@@ -34,5 +34,5 @@ instance, the number of chosen items and their indices from 0.
   valuable items fit, they are the best set, and no search is needed.
 - **The rest.** When a list grows too long, an expanding core takes over (`core.py`).
 
-`main.py` holds what most files need; three of its parts stand there as text and are compiled only when
+`main.py` holds what most files need; two of its parts stand there as text and are compiled only when
 an instance needs them. The rare parts are separate files, read on demand.

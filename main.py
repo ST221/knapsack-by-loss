@@ -9,12 +9,13 @@ integer: weight * 2^46 + value, then one bit an item. Many copies of a few items
 bundles of several copies first (bundles), and the few instances with too many subsets go to the
 expanding core (core.py).
 
-Where value is weight plus a constant, or a multiple of weight, the bound is a target weight (with
-a number of items): exchanges are matched in pairs to hit the target exactly, which proves the
-optimum (by_weight and by_multiple). When no pair hits, the general method decides.
+Where value is weight plus a constant, the best bound over the number of items is a goal: the lists
+above usually reach it, and that ends the search. If they grow long first, by_weight matches
+exchanges in pairs to hit the goal exactly. Where value is a multiple of weight, by_multiple fills
+the capacity in the same way. When neither hits, the general method decides.
 
-by_weight, by_multiple and bundles stand as text at the end and are compiled only when an instance
-needs them.
+by_multiple and bundles stand as text at the end and are compiled only when an instance needs them;
+by_weight, core, exchange and fill are read from their own files.
 """
 import os
 from _bisect import bisect_left, bisect_right
@@ -32,7 +33,7 @@ def part(name):
     return globals()[name]
 
 
-def grow(half, most, base):
+def grow(half, most, base, limit):
     """base plus every subset of half (loss, change) whose losses add up to most or less."""
     sums = [base]
     lost = [0.0]
@@ -42,7 +43,7 @@ def grow(half, most, base):
         q = r
         left = most - q
         sums += [x + d for x, y in zip(sums, lost) if y <= left]
-        if len(sums) > 8000:
+        if len(sums) > limit:
             return None
     return sums
 
@@ -52,13 +53,18 @@ def solve(w, v, cap):
     total = sum(w)
     if total <= cap:
         return range(n)
+    goal = 1e99  # no set is worth more
     if cap * 5 < total and max(w) > cap:
         v = [b if a <= cap else 0 for a, b in zip(w, v)]  # worth nothing, so never chosen
     elif n > 2:
         plus = v[0] - w[0]
-        kind = (plus and all(b - a == plus for a, b in zip(w, v)) and 'by_weight'
-                or all(b * w[0] == v[0] * a for a, b in zip(w, v)) and 'by_multiple')
-        if kind and (got := part(kind)(w, cap, plus)):
+        if plus and v[1] - w[1] == plus and [a + plus for a in w] == v:
+            # value = weight + plus: k items are worth at most cap + plus * k, or what the k
+            # heaviest are worth; a set that reaches the best of these bounds ends the search.
+            up = sorted(w)
+            goal = max([min(cap, y) + plus * k for k, (x, y) in enumerate(
+                zip(accumulate(up, initial=0), accumulate(up[::-1], initial=0))) if x <= cap])
+        elif v[1] * w[0] == v[0] * w[1] and [a * v[0] for a in w] == [b * w[0] for b in v] and (got := part('by_multiple')(w, cap)):
             return got
     if min(w[:9]) * 2 > max(w[:9]) and min(w) * 2 > max(w):
         # Weights much alike: no set holds more items than the lightest ones that fit together, so
@@ -101,6 +107,11 @@ def solve(w, v, cap):
     upper = value + room * lam + 0.02  # bound of the relaxation, rounding included
     # Greedy fill after the break item gives the first set to beat.
     best = value
+    size = 20
+    limit = 8000
+    if goal < 1e98:
+        goal += value - sum(compress(v, take))
+        limit = 2000
     extra = []
     left = room
     for i in band[b:b + 200]:
@@ -119,11 +130,10 @@ def solve(w, v, cap):
     whole = few or len(near) == n
     if few:
         near, w, v, start = part('bundles')(w, v, ratio, take, packs, start, extra, lam, upper - best - 1)
-    size = 20
     most = -1
     # One more unit of value needs a gap of 0.02, less at most 0.005 of rounding. Stopping below 0.01
     # also keeps the break item, whose loss is 0 but for rounding, inside every gap that is searched.
-    while (gap := upper - best - 1) >= 0.01 and not (whole and gap <= most):
+    while (gap := upper - best - 1) >= 0.01 and best < goal and not (whole and gap <= most):
         if most >= 0 and not whole:
             # Every item that can change sides; outside the band those are light.
             far = int(gap / (min(hi - lam, lam - lo) or 1e-99))  # whole: compares faster
@@ -138,8 +148,8 @@ def solve(w, v, cap):
         ids = [i for i in near if loss[i] <= most]
         m = len(ids)
         use = [(loss[i], ((w[i] << SH) + v[i] << m) * (-1 if take[i] else 1) + (1 << k)) for k, i in enumerate(ids)]
-        one = grow(use[::2], most, start << m)
-        two = one and grow(use[1::2], most, 0)
+        one = grow(use[::2], most, start << m, limit)
+        two = one and grow(use[1::2], most, 0, limit)
         if two:
             # For each weight the best value among the sums of two that are no heavier; changes of
             # value can be negative, so they are lifted by lift.
@@ -153,6 +163,16 @@ def solve(w, v, cap):
                 best = z >> m
                 extra = [i for k, i in enumerate(ids) if z >> k & 1]
         elif whole:
+            if goal < 1e98:
+                # The bound was not reached with short lists. Without bundles by_weight may still
+                # hit it; otherwise start over here with longer lists and no bound to aim at.
+                if not packs and (got := part('by_weight')(w, cap, plus)):
+                    return got
+                goal = 1e99
+                limit = 8000
+                most = -1
+                size = 20
+                continue
             extra = part('core')(w, v, cap, start, near, ratio, take, lam, upper, best) or extra
             break
     for i in extra:
@@ -163,7 +183,7 @@ def solve(w, v, cap):
 
 TEXT = {
     'by_multiple': r'''
-def by_multiple(w, cap, _):
+def by_multiple(w, cap):
     """Two groups stay open, the others are packed greedily, and the groups' sums are matched.
 
     This is the short way for middling capacities; fill.py knows the others, and what to do when
@@ -193,78 +213,6 @@ def by_multiple(w, cap, _):
                 return got + [i for k, i in enumerate(ids[:size]) if pick >> k & 1]
             ids = ids[17:] + ids[:17]
     return part('fill')(w, cap)
-''',
-    'by_weight': r'''
-def sums(costs, most, others):
-    """By size, (sum << n) + mask of the subsets of costs that can still matter.
-
-    A subset of m costs is matched with m of the others, so it leaves room for their m smallest.
-    """
-    n = len(costs)
-    ends = [most + 1 - x << n for x in accumulate(sorted(others), initial=0)]
-    rows = [[0]]
-    # Large costs first: the lists stay short for longest.
-    for i in sorted(range(n), key=costs.__getitem__, reverse=True):
-        d = (costs[i] << n) + (1 << i)
-        if len(rows) < len(ends):
-            rows.append([])
-        for m in range(len(rows) - 1, 0, -1):
-            end = ends[m] - d
-            rows[m] += [x + d for x in rows[m - 1] if x < end]
-        if not rows[-1]:
-            rows.pop()
-    return rows
-
-
-def by_weight(w, cap, plus):
-    """value = weight + plus: aim at the best bound over the number of items.
-
-    When the target is close to the lightest (or heaviest) set of that many items, every other set
-    swaps m of those items for m others. Measured from a pivot between the two groups each swapped
-    item costs a non-negative amount, and the costs add up to the change in weight, so few subsets
-    stay under the limit.
-    """
-    n = len(w)
-    order = sorted(range(n), key=w.__getitem__)
-    low = [0, *accumulate([w[i] for i in order])]
-    # the heaviest k items weigh low[n] - low[n - k]
-    bounds = sorted([(min(low[n] - low[~k], cap) + plus * k, k) for k, x in enumerate(low) if x <= cap])
-    bound, count = bounds[-1]
-    miss = most = aim = cap - low[count]
-    over = low[n] - low[~count] - cap
-    if over <= 0:
-        return order[n - count:]
-    top = w[order[-1]]
-    if min(aim, over) * 3 >= top * 4:
-        return part('exchange')(w, order, low, count, cap)
-    light = aim <= over
-    if not light:
-        order.reverse()
-        aim = over
-        miss = (over >> 3) + (top >> 5)
-        most = over + miss
-    base = order[:count]
-    rest = order[count:]
-    pivot = w[rest[0]]
-    one = [abs(pivot - w[i]) for i in base]
-    two = [abs(pivot - w[i]) for i in rest]
-    pair = None
-    na = len(base)
-    nb = len(rest)
-    miss += 1
-    for a, b in zip(sums(one, most, two), sums(two, most, one)):
-        b.sort()
-        for x in a:
-            y = aim - (x >> na)
-            k = bisect_left(b, y + light << nb) - light  # the nearest one on the side that is allowed
-            if 0 <= k < len(b) and (far := abs((b[k] >> nb) - y)) < miss:
-                miss = far
-                pair = x, b[k]
-        if not miss:
-            break
-    if pair and bound - miss >= bounds[-2][0]:
-        x, y = pair
-        return [i for k, i in enumerate(base) if not x >> k & 1] + [i for k, i in enumerate(rest) if y >> k & 1]
 ''',
     'bundles': r'''
 def bundles(w, v, ratio, take, packs, start, extra, lam, gap):
@@ -304,7 +252,7 @@ def bundles(w, v, ratio, take, packs, start, extra, lam, gap):
 }
 
 
-def main():
+if __name__ == '__main__':
     name = os.listdir('/input')[0]
     f = os.open('/input/' + name, 0)
     a = []
@@ -324,7 +272,3 @@ def main():
     f = os.open('/output/' + name[:-3] + '.out', os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
     os.write(f, out.encode())
     os._exit(0)
-
-
-if __name__ == '__main__':
-    main()
