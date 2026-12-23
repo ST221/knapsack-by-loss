@@ -5,21 +5,24 @@ each item then has a loss, what it costs to go against that price. Items whose l
 to the best set found are fixed. The others are split into two halves; in each half every subset
 with little enough loss is listed, and the two lists are matched. A first try with the items next to
 the break item finds a good set, so that few items are left to look at. A set of flips is one
-integer: weight * 2^45 + value, then one bit an item. Many copies of a few items are counted by kind
-(copies), and the few instances with too many subsets go to the expanding core (core.py).
+integer: weight * 2^46 + value, then one bit an item. Many copies of a few items are packed into
+bundles of several copies first (bundles), and the few instances with too many subsets go to the
+expanding core (core.py).
 
 Where value is weight plus a constant, or a multiple of weight, the bound is a target weight (with
 a number of items): exchanges are matched in pairs to hit the target exactly, which proves the
 optimum (by_weight and by_multiple). When no pair hits, the general method decides.
 
-Those three stand as text at the end and are compiled only when an instance needs them.
+by_weight, by_multiple and bundles stand as text at the end and are compiled only when an instance
+needs them.
 """
 import os
 from _bisect import bisect_left, bisect_right
 from _operator import truediv
 from itertools import accumulate, compress
 
-SH = 45  # bits for the value
+SH = 46  # bits for the value
+every = []  # 0, 1, 2, ... shared by all instances, as long as the longest so far
 
 
 def part(name):
@@ -63,7 +66,7 @@ def solve(w, v, cap):
         top = sorted(range(n), key=v.__getitem__, reverse=True)[:bisect_right(list(accumulate(sorted(w))), cap)]
         if sum([w[i] for i in top]) <= cap:
             return top
-    every = list(range(n))
+    every.extend(range(len(every), n))
     ratio = list(map(truediv, v, w))
     lo = -1e99
     hi = 1e99
@@ -111,52 +114,51 @@ def solve(w, v, cap):
     # try takes items next to the break item only: it mostly brings the best set close to the bound,
     # and then few items have a loss inside the gap.
     near = band[max(b - 30, 0):b + 30]
+    packs = {}
     few = len({(w[i], v[i]) for i in near}) * 4 < len(near) * 3
-    whole = len(near) == n
+    whole = few or len(near) == n
+    if few:
+        near, w, v, start = part('bundles')(w, v, ratio, take, packs, start, extra, lam, upper - best - 1)
     size = 20
     most = -1
     # One more unit of value needs a gap of 0.02, less at most 0.005 of rounding. Stopping below 0.01
     # also keeps the break item, whose loss is 0 but for rounding, inside every gap that is searched.
     while (gap := upper - best - 1) >= 0.01 and not (whole and gap <= most):
-        if few or most >= 0 and not whole:
+        if most >= 0 and not whole:
             # Every item that can change sides; outside the band those are light.
             far = int(gap / (min(hi - lam, lam - lo) or 1e-99))  # whole: compares faster
             near = band + list(compress(every, [a <= far for a in w]))
             whole = True
         loss = {i: x for i in near if (x := abs(v[i] - lam * w[i])) <= gap}
         near = sorted(loss, key=loss.__getitem__)
-        two = None
-        if not few:
-            most = min(gap, max(most * 2, loss[near[size - 1]])) if len(near) > size else gap
-            size += 4
-            # Every subset of ids that loses little enough, from two halves matched by weight; the
-            # low m bits of a sum name the items flipped.
-            ids = [i for i in near if loss[i] <= most]
-            m = len(ids)
-            use = [(loss[i], ((w[i] << SH) + v[i] << m) * (-1 if take[i] else 1) + (1 << k)) for k, i in enumerate(ids)]
-            one = grow(use[::2], most, start << m)
-            two = one and grow(use[1::2], most, 0)
+        most = min(gap, max(most * 2, loss[near[size - 1]])) if len(near) > size else gap
+        size += 4
+        # Every subset of ids that loses little enough, from two halves matched by weight; the
+        # low m bits of a sum name the items flipped.
+        ids = [i for i in near if loss[i] <= most]
+        m = len(ids)
+        use = [(loss[i], ((w[i] << SH) + v[i] << m) * (-1 if take[i] else 1) + (1 << k)) for k, i in enumerate(ids)]
+        one = grow(use[::2], most, start << m)
+        two = one and grow(use[1::2], most, 0)
         if two:
-            mask = (1 << SH + m) - 1
-            half = mask >> 1
-            keys = []
-            top = -1
-            for y in sorted(two):
-                p = (y + half) & mask
-                if p > top:
-                    top = p
-                    keys.append(y)
+            # For each weight the best value among the sums of two that are no heavier; changes of
+            # value can be negative, so they are lifted by lift.
+            lift = 1 << SH + m - 1
+            mask = lift * 2 - 1
+            two.sort()
+            top = [0, *accumulate([y + lift & mask for y in two], max)]
             end = cap + 1 << SH + m
-            z = max([x + keys[k - 1] & mask if (k := bisect_left(keys, end - x)) else 0 for x in one])
+            z = max([x + top[bisect_left(two, end - x)] & mask for x in one]) - lift
             if z >> m > best:
                 best = z >> m
                 extra = [i for k, i in enumerate(ids) if z >> k & 1]
         elif whole:
-            extra = part('copies' if few else 'core')(w, v, cap, start, near, ratio, take, lam, upper, best) or extra
+            extra = part('core')(w, v, cap, start, near, ratio, take, lam, upper, best) or extra
             break
     for i in extra:
-        take[i] = not take[i]
-    return list(compress(every, take))
+        for k in packs.get(i, (i,)):
+            take[k] = not take[k]
+    return list(compress(every, take[:n]))
 
 
 TEXT = {
@@ -251,99 +253,53 @@ def by_weight(w, cap, plus):
     nb = len(rest)
     miss += 1
     for a, b in zip(sums(one, most, two), sums(two, most, one)):
-        flat = {x >> nb: x for x in b}
-        ys = sorted(flat)
+        b.sort()
         for x in a:
             y = aim - (x >> na)
-            k = bisect_left(ys, y + light) - light  # the nearest one on the side that is allowed
-            if 0 <= k < len(ys) and abs(ys[k] - y) < miss:
-                miss = abs(ys[k] - y)
-                pair = x, flat[ys[k]]
+            k = bisect_left(b, y + light << nb) - light  # the nearest one on the side that is allowed
+            if 0 <= k < len(b) and (far := abs((b[k] >> nb) - y)) < miss:
+                miss = far
+                pair = x, b[k]
         if not miss:
             break
     if pair and bound - miss >= bounds[-2][0]:
         x, y = pair
         return [i for k, i in enumerate(base) if not x >> k & 1] + [i for k, i in enumerate(rest) if y >> k & 1]
 ''',
-    'copies': r'''
-MASK = (1 << SH) - 1
+    'bundles': r'''
+def bundles(w, v, ratio, take, packs, start, extra, lam, gap):
+    """Many copies of a few items: bundles of them stand in as new items at the end of the lists.
 
-
-def listing(start, most, moves):
-    """Every way to flip copies that loses most or less: (sum, loss left, flips); None if too many."""
-    states = [(start, most, ())]
-    for d, q, ids in moves:
-        for x, left, got in states[:]:
-            for k in range(1, len(ids) + 1):
-                left -= q
-                if left < 0:
-                    break
-                x += d
-                states.append((x, left, (*got, ids[:k])))
-        if len(states) > 3000:
-            return None
-    return states
-
-
-def copies(*all):
-    got = kinds_flipped(*all)
-    return part('core')(*all) if got is None else got
-
-
-def kinds_flipped(w, v, cap, start, near, ratio, take, lam, upper, best):
-    """Best flips when near holds many copies of a few kinds, or None when that needs core.py.
-
-    A kind other than the break item's costs its loss for each copy flipped, so within the gap few
-    counts are possible. Copies of the break item cost nothing: they fill whatever room is left.
-    When the gap allows too many states, a listing with a smaller loss finds a better set first,
-    and the gap that is left is tried again.
+    Only items that lose no more than the gap are taken. Halving what is left of a kind keeps every
+    count of copies within reach. The break item's kind may be partly in the set: it starts with
+    none, and extra, the flips to the best set so far, puts those back.
     """
-    gap = upper - best - 1
+    loss = [abs(c - lam * a) for a, c in zip(w, v)]
+    i = loss.index(min(loss))
+    a = w[i]
+    c = v[i]
     kinds = {}
-    for i in near:
-        kinds.setdefault((w[i], v[i]), []).append(i)
-    a, c = key = w[near[0]], v[near[0]]  # no loss: the break item, or as good
-    free = sorted(kinds.pop(key), key=take.__getitem__)  # those not taken come first
-    held = sum([take[i] for i in free])
-    out = len(free) - held
-    moves = []
-    for (wt, val), ids in kinds.items():
-        d = (wt << SH) + val
-        held_here = sum([take[i] for i in ids])
-        if held_here:
-            if held_here < len(ids):
-                return None  # as good a ratio as the break item's: some copies are in, some out
-            d = -d
-        moves.append((d, abs(val - lam * wt), ids))
-    pick = None
-    most = gap
-    for _ in range(9):  # kinds with equal ratios lose nothing, so a smaller loss may never do
-        states = listing(start, most, moves)
-        if not states:
-            most /= 4
-            continue
-        old = best
-        for x, left, got in states:
-            k = (cap - (x >> SH)) // a
-            if k > out:
-                k = out
-            z = (x & MASK) + k * c
-            if z > best and k + held >= 0:
-                best = z
-                pick = got, k
-        gap -= best - old
-        if gap <= most:
-            break
-        if best == old:
-            return None
-        most = gap
-    else:
-        return None
-    if not pick:
-        return ()
-    got, k = pick
-    flip = [i for ids in got for i in ids]
-    return flip + (free[:k] if k >= 0 else free[k:])
+    for i in [i for i, x in enumerate(loss) if x <= gap]:
+        if take[i] and w[i] == a and v[i] == c:
+            take[i] = False
+            start -= (a << SH) + c
+            extra.append(i)
+        kinds.setdefault((w[i], v[i], take[i]), []).append(i)
+    w = w[:]
+    v = v[:]
+    near = []
+    for ids in kinds.values():
+        i = ids[0]
+        while ids:
+            k = len(ids) + 1 >> 1
+            near.append(len(w))
+            packs[len(w)] = ids[:k]
+            ids = ids[k:]
+            w.append(w[i] * k)
+            v.append(v[i] * k)
+            ratio.append(ratio[i])
+            take.append(take[i])
+    return near, w, v, start
 ''',
 }
 

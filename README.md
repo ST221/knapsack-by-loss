@@ -28,8 +28,8 @@ instance, the number of chosen items and their indices from 0.
 - **Tied ratios.** If value is a multiple of weight, two groups of subset sums are matched to fill
   the capacity exactly. (`by_multiple`; tight or roomy capacities and misses go to `fill.py`.) If value is weight plus a constant, the number of items is fixed first and
   exchanges, or a listing from the lightest or heaviest such set, settle the weight.
-- **Many equal copies.** Only how many of each kind change sides matters. The copies of the break
-  item cost nothing to move, so they fill the room the other kinds leave (`copies`).
+- **Many equal copies.** Only how many of each kind change sides matters, so they are packed into
+  bundles of several copies, which the method above treats as items (`bundles`).
 - **Weights much alike.** The capacity then fixes how many items fit. If that many of the most
   valuable items fit, they are the best set, and no search is needed.
 - **The rest.** When a list grows too long, an expanding core takes over (`core.py`).
