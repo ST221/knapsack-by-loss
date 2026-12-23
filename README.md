@@ -26,13 +26,13 @@ instance, the number of chosen items and their indices from 0.
   total loss, and the lists are matched by binary search. The allowed loss starts low and grows
   until the gap proves that nothing was missed.
 - **Tied ratios.** If value is a multiple of weight, two groups of subset sums are matched to fill
-  the capacity exactly. (`by_multiple.py`; tight or roomy capacities and misses go to `fill.py`.) If value is weight plus a constant, the number of items is fixed first and
+  the capacity exactly. (`by_multiple`; tight or roomy capacities and misses go to `fill.py`.) If value is weight plus a constant, the number of items is fixed first and
   exchanges, or a listing from the lightest or heaviest such set, settle the weight.
 - **Many equal copies.** Only how many of each kind change sides matters. The copies of the break
-  item cost nothing to move, so they fill the room the other kinds leave (`copies.py`).
+  item cost nothing to move, so they fill the room the other kinds leave (`copies`).
 - **Weights much alike.** The capacity then fixes how many items fit. If that many of the most
   valuable items fit, they are the best set, and no search is needed.
 - **The rest.** When a list grows too long, an expanding core takes over (`core.py`).
 
-`main.py` holds what nearly every file needs. The other parts are separate files, read only when an
-instance calls for them, because compiling Python source is a visible share of such short runs.
+`main.py` holds what most files need; three of its parts stand there as text and are compiled only when
+an instance needs them. The rare parts are separate files, read on demand.

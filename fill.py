@@ -1,4 +1,4 @@
-"""Fill a capacity as far as possible: the cases by_multiple.py passes on."""
+"""Fill a capacity as far as possible: the cases by_multiple passes on."""
 
 
 def fill(w, cap):
