@@ -34,6 +34,8 @@ instance, the number of chosen items and their indices from 0.
   valuable items fit, they are the best set, and no search is needed.
 - **The rest.** When a list grows too long, two other exact searches take turns: depth first over
   the kinds of items, and an expanding core (`core.py`).
+- **Ending.** The answers are written to the file in one unbuffered system call; after it the program
+  ends with `os._exit(0)`, which skips the interpreter's own tidying up.
 
 `main.py` holds what most files need; two of its parts stand there as text and are compiled only when
 an instance needs them. The rare parts are separate files, read on demand.
